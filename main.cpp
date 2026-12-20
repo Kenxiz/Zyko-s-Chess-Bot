@@ -1,17 +1,28 @@
 #include "game.h"
 #include "perft.h"
+#include "evaluation_tests.h"
+#include "search_tests.h"
 #include <iostream>
 
 int main(int argc, char* argv[]) {
     if (argc > 1) {
-        return run_perft_cli(argc, argv);
+        if (std::string(argv[1]) == "--evaluation-tests" || std::string(argv[1]) == "--eval-tests") {
+            return runEvaluationTests(std::cout) ? 0 : 1;
+        }
+
+        if (std::string(argv[1]) == "--search-tests" || std::string(argv[1]) == "--quiescence-tests") {
+            return runSearchRegressionTests(std::cout) ? 0 : 1;
+        }
+
+        return runPerftCli(argc, argv);
     }
 
-    constexpr int BOT_SEARCH_DEPTH = 3;
+    constexpr int botSearchDepth = 3;
 
     while (true) {
         std::string mode;
         std::cout << "Select game mode (white / black / both / bot / quit): ";
+
         if (!(std::cin >> mode)) {
             return 0;
         }
@@ -21,40 +32,41 @@ int main(int argc, char* argv[]) {
             break;
         }
 
-        std::string human_side = "none";
+        std::string humanSide = "none";
+
         if (mode == "white" || mode == "black" || mode == "both") {
-            human_side = mode;
+            humanSide = mode;
         } else if (mode != "bot") {
             std::cout << "Unrecognized mode. Defaulting to bot self-play.\n";
         }
 
         std::map<std::string, std::string> headers = {
-            {"Event", human_side == "none" ? "Bot Self-Play" : "Human vs Bot"},
+            {"Event", humanSide == "none" ? "Bot Self-Play" : "Human vs Bot"},
             {"Site", "Local Console"},
-            {"White", (human_side == "white" || human_side == "both") ? "Human" : "SimpleCppBot"},
-            {"Black", (human_side == "black" || human_side == "both") ? "Human" : "SimpleCppBot"}
-        };
+            {"White", (humanSide == "white" || humanSide == "both") ? "Human" : "SimpleCppBot"},
+            {"Black", (humanSide == "black" || humanSide == "both") ? "Human" : "SimpleCppBot"}};
 
         std::cout << "\n--- Starting Game! ---\n";
-        
-        GameResult game = simulate_game(100, BOT_SEARCH_DEPTH, std::nullopt, headers, human_side);
-        
+
+        gameResult game = simulateGame(100, botSearchDepth, std::nullopt, headers, humanSide);
+
         std::cout << "\n--- Game Over ---" << std::endl;
         std::cout << "Result: " << game.result << " (" << game.reason << ")" << std::endl;
-        std::cout << "\nPGN:\n" << game.pgn << std::endl;
+        std::cout << "\nPGN:\n"
+                  << game.pgn << std::endl;
 
-        std::string play_again;
+        std::string playAgain;
         std::cout << "\nStart another game? (y/n): ";
-        if (!(std::cin >> play_again)) {
+
+        if (!(std::cin >> playAgain)) {
             return 0;
         }
 
-        if (play_again != "y" && play_again != "Y" &&
-            play_again != "yes" && play_again != "YES" && play_again != "Yes") {
+        if (playAgain != "y" && playAgain != "Y" && playAgain != "yes" && playAgain != "YES" && playAgain != "Yes") {
             std::cout << "Closing ChessBot.\n";
             break;
         }
-    } 
+    }
 
     return 0;
 }

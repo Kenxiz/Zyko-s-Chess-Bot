@@ -6,674 +6,1017 @@
 #include <functional>
 
 namespace {
-constexpr std::uint64_t FNV_OFFSET_BASIS = 1469598103934665603ULL;
-constexpr std::uint64_t FNV_PRIME = 1099511628211ULL;
+constexpr std::uint64_t fnvOffsetBasis = 1469598103934665603ULL;
+constexpr std::uint64_t fnvPrime = 1099511628211ULL;
 
-inline void hash_combine(std::uint64_t& hash, std::uint64_t value) {
+inline void hashCombine(std::uint64_t& hash, std::uint64_t value) {
     hash ^= value;
-    hash *= FNV_PRIME;
+    hash *= fnvPrime;
 }
 
-const std::array<int, 64>& pst_for_piece(char piece) {
+const std::array<int, 64>& pstForPiece(char piece) {
     switch (piece) {
-        case 'P': return PST_PAWN;
-        case 'N': return PST_KNIGHT;
-        case 'B': return PST_BISHOP;
-        case 'R': return PST_ROOK;
-        case 'Q': return PST_QUEEN;
-        default: return PST_PAWN;
+    case 'P':
+        return pstPawn;
+    case 'N':
+        return pstKnight;
+    case 'B':
+        return pstBishop;
+    case 'R':
+        return pstRook;
+    case 'Q':
+        return pstQueen;
+    default:
+        return pstPawn;
     }
 }
+} // namespace
+
+std::string sqToStr(int sq) {
+    return std::string(1, files[sq % 8]) + ranks[sq / 8];
 }
 
-std::string sq_to_str(int sq) {
-    return std::string(1, FILES[sq % 8]) + RANKS[sq / 8];
+int strToSq(const std::string& s) {
+    return files.find(s[0]) + 8 * ranks.find(s[1]);
 }
 
-int str_to_sq(const std::string& s) {
-    return FILES.find(s[0]) + 8 * RANKS.find(s[1]);
+int mirrorSq(int sq) {
+    return sq ^ 56;
 }
 
-int mirror_sq(int sq) { return sq ^ 56; }
-char opponent(char side) { return side == WHITE ? BLACK : WHITE; }
-int piece_value(char piece) {
+char opponent(char side) {
+    return side == white ? black : white;
+}
+
+int pieceValue(char piece) {
     switch (std::toupper(static_cast<unsigned char>(piece))) {
-        case 'P': return 100;
-        case 'N': return 320;
-        case 'B': return 330;
-        case 'R': return 500;
-        case 'Q': return 900;
-        default: return 0;
+    case 'P':
+        return 100;
+    case 'N':
+        return 320;
+    case 'B':
+        return 330;
+    case 'R':
+        return 500;
+    case 'Q':
+        return 900;
+    default:
+        return 0;
     }
 }
-std::optional<char> piece_side(char piece) {
-    if (piece == '.') return std::nullopt;
-    return std::isupper(static_cast<unsigned char>(piece)) ? WHITE : BLACK;
-}
-bool on_board(int sq) { return 0 <= sq && sq < 64; }
-int file_of(int sq) { return sq % 8; }
-int rank_of(int sq) { return sq / 8; }
 
-bool step_ok(int from_sq, int to_sq, int delta) {
-    int ff = file_of(from_sq), fr = rank_of(from_sq);
-    int tf = file_of(to_sq), tr = rank_of(to_sq);
-    int df = std::abs(tf - ff), dr = std::abs(tr - fr);
-    if (delta == 1 || delta == -1) return dr == 0 && df == 1;
-    if (delta == 8 || delta == -8) return df == 0 && dr == 1;
-    if (delta == 9 || delta == -9 || delta == 7 || delta == -7) return df == 1 && dr == 1;
-    for (int d : KNIGHT_DELTAS) {
-        if (delta == d) return (df == 1 && dr == 2) || (df == 2 && dr == 1);
+std::optional<char> pieceSide(char piece) {
+    if (piece == '.') {
+        return std::nullopt;
     }
+
+    return std::isupper(static_cast<unsigned char>(piece)) ? white : black;
+}
+
+bool onBoard(int sq) {
+    return 0 <= sq && sq < 64;
+}
+
+int fileOf(int sq) {
+    return sq % 8;
+}
+
+int rankOf(int sq) {
+    return sq / 8;
+}
+
+bool stepOk(int fromSq, int toSq, int delta) {
+    int ff = fileOf(fromSq), fr = rankOf(fromSq);
+    int tf = fileOf(toSq), tr = rankOf(toSq);
+    int df = std::abs(tf - ff), dr = std::abs(tr - fr);
+
+    if (delta == 1 || delta == -1) {
+        return dr == 0 && df == 1;
+    }
+
+    if (delta == 8 || delta == -8) {
+        return df == 0 && dr == 1;
+    }
+
+    if (delta == 9 || delta == -9 || delta == 7 || delta == -7) {
+        return df == 1 && dr == 1;
+    }
+
+    for (int d : knightDeltas) {
+        if (delta == d) {
+            return (df == 1 && dr == 2) || (df == 2 && dr == 1);
+        }
+    }
+
     return true;
 }
 
-std::string Move::uci() const {
-    std::string s = sq_to_str(from_sq) + sq_to_str(to_sq);
-    if (promotion) s += std::tolower(promotion);
+std::string moveType::uci() const {
+    std::string s = sqToStr(fromSq) + sqToStr(toSq);
+
+    if (promotion) {
+        s += std::tolower(promotion);
+    }
+
     return s;
 }
 
-bool Move::is_valid() const {
-    return from_sq >= 0 && from_sq < 64 && to_sq >= 0 && to_sq < 64 && from_sq != to_sq;
+bool moveType::isValid() const {
+    return fromSq >= 0 && fromSq < 64 && toSq >= 0 && toSq < 64 && fromSq != toSq;
 }
 
-bool Move::same_move(const Move& other) const {
-    return from_sq == other.from_sq &&
-           to_sq == other.to_sq &&
-           promotion == other.promotion &&
-           is_ep == other.is_ep &&
-           is_castle == other.is_castle;
+bool moveType::sameMove(const moveType& other) const {
+    return fromSq == other.fromSq && toSq == other.toSq && promotion == other.promotion && isEp == other.isEp && isCastle == other.isCastle;
 }
 
-std::vector<char> Position::start_board() {
+std::vector<char> positionState::startBoard() {
     std::vector<std::string> rows = {
         "RNBQKBNR", "PPPPPPPP", "........", "........",
-        "........", "........", "pppppppp", "rnbqkbnr"
-    };
+        "........", "........", "pppppppp", "rnbqkbnr"};
     std::vector<char> b;
     b.reserve(64);
+
     for (const auto& row : rows) {
-        for (char c : row) b.push_back(c);
+        for (char c : row) {
+            b.push_back(c);
+        }
     }
+
     return b;
 }
 
-Position::Position() : board(start_board()), side(WHITE), castling("KQkq"), ep_square(std::nullopt), halfmove_clock(0), fullmove_number(1) {
-    history.push_back(position_key());
+positionState::positionState() : board(startBoard()), side(white), castling("KQkq"), epSquare(std::nullopt), halfmoveClock(0), fullmoveNumber(1) {
+    history.push_back(positionKey());
 }
 
-Position::Position(std::vector<char> b, char s, std::string c, std::optional<int> ep, int hc, int fn, std::vector<std::uint64_t> hist)
-    : board(b), side(s), castling(c), ep_square(ep), halfmove_clock(hc), fullmove_number(fn), history(hist) {
-    if (history.empty()) history.push_back(position_key());
+positionState::positionState(std::vector<char> b, char s, std::string c, std::optional<int> ep, int hc, int fn, std::vector<std::uint64_t> hist) : board(b), side(s), castling(c), epSquare(ep), halfmoveClock(hc), fullmoveNumber(fn), history(hist) {
+    if (history.empty()) {
+        history.push_back(positionKey());
+    }
 }
 
-Position Position::copy() const { return *this; }
+positionState positionState::copy() const {
+    return *this;
+}
 
-std::uint64_t Position::position_key() const {
-    std::uint64_t hash = FNV_OFFSET_BASIS;
+std::uint64_t positionState::positionKey() const {
+    std::uint64_t hash = fnvOffsetBasis;
 
     for (int sq = 0; sq < 64; ++sq) {
-        const std::uint64_t encoded_piece = static_cast<unsigned char>(board[sq]);
-        hash_combine(hash, encoded_piece + 17ULL * static_cast<std::uint64_t>(sq + 1));
+        const std::uint64_t encodedPiece = static_cast<unsigned char>(board[sq]);
+        hashCombine(hash, encodedPiece + 17ULL * static_cast<std::uint64_t>(sq + 1));
     }
 
-    hash_combine(hash, static_cast<unsigned char>(side));
+    hashCombine(hash, static_cast<unsigned char>(side));
 
-    std::uint64_t castling_mask = 0;
-    if (castling.find('K') != std::string::npos) castling_mask |= 1ULL;
-    if (castling.find('Q') != std::string::npos) castling_mask |= 2ULL;
-    if (castling.find('k') != std::string::npos) castling_mask |= 4ULL;
-    if (castling.find('q') != std::string::npos) castling_mask |= 8ULL;
-    hash_combine(hash, castling_mask);
+    std::uint64_t castlingMask = 0;
 
-    hash_combine(hash, ep_square ? static_cast<std::uint64_t>(*ep_square + 1) : 0ULL);
+    if (castling.find('K') != std::string::npos) {
+        castlingMask |= 1ULL;
+    }
+
+    if (castling.find('Q') != std::string::npos) {
+        castlingMask |= 2ULL;
+    }
+
+    if (castling.find('k') != std::string::npos) {
+        castlingMask |= 4ULL;
+    }
+
+    if (castling.find('q') != std::string::npos) {
+        castlingMask |= 8ULL;
+    }
+
+    hashCombine(hash, castlingMask);
+
+    hashCombine(hash, epSquare ? static_cast<std::uint64_t>(*epSquare + 1) : 0ULL);
 
     return hash;
 }
 
-std::string Position::repetition_key() const {
-    std::string ep = ep_square ? sq_to_str(*ep_square) : "-";
-    std::string b_str(board.begin(), board.end());
-    return b_str + " " + side + " " + castling + " " + ep;
+std::string positionState::repetitionKey() const {
+    std::string ep = epSquare ? sqToStr(*epSquare) : "-";
+    std::string bStr(board.begin(), board.end());
+    return bStr + " " + side + " " + castling + " " + ep;
 }
 
-std::optional<int> Position::king_square(char side) const {
-    char target = (side == WHITE) ? 'K' : 'k';
+std::optional<int> positionState::kingSquare(char side) const {
+    char target = (side == white) ? 'K' : 'k';
+
     for (int sq = 0; sq < 64; ++sq) {
-        if (board[sq] == target) return sq;
+        if (board[sq] == target) {
+            return sq;
+        }
     }
+
     return std::nullopt;
 }
 
-bool Position::attacked_by(int sq, char attacker_side) const {
-    if (attacker_side == WHITE) {
+bool positionState::attackedBy(int sq, char attackerSide) const {
+    if (attackerSide == white) {
         for (int delta : {-9, -7}) {
-            int from_sq = sq + delta;
-            if (on_board(from_sq) && step_ok(from_sq, sq, -delta) && board[from_sq] == 'P') return true;
+            int fromSq = sq + delta;
+
+            if (onBoard(fromSq) && stepOk(fromSq, sq, -delta) && board[fromSq] == 'P') {
+                return true;
+            }
         }
     } else {
         for (int delta : {9, 7}) {
-            int from_sq = sq + delta;
-            if (on_board(from_sq) && step_ok(from_sq, sq, -delta) && board[from_sq] == 'p') return true;
+            int fromSq = sq + delta;
+
+            if (onBoard(fromSq) && stepOk(fromSq, sq, -delta) && board[fromSq] == 'p') {
+                return true;
+            }
         }
     }
 
-    char attacker_knight = (attacker_side == WHITE) ? 'N' : 'n';
-    for (int d : KNIGHT_DELTAS) {
-        int from_sq = sq - d;
-        if (on_board(from_sq) && step_ok(from_sq, sq, d) && board[from_sq] == attacker_knight) return true;
+    char attackerKnight = (attackerSide == white) ? 'N' : 'n';
+
+    for (int d : knightDeltas) {
+        int fromSq = sq - d;
+
+        if (onBoard(fromSq) && stepOk(fromSq, sq, d) && board[fromSq] == attackerKnight) {
+            return true;
+        }
     }
 
-    char attacker_king = (attacker_side == WHITE) ? 'K' : 'k';
-    for (int d : KING_DELTAS) {
-        int from_sq = sq - d;
-        if (on_board(from_sq) && step_ok(from_sq, sq, d) && board[from_sq] == attacker_king) return true;
+    char attackerKing = (attackerSide == white) ? 'K' : 'k';
+
+    for (int d : kingDeltas) {
+        int fromSq = sq - d;
+
+        if (onBoard(fromSq) && stepOk(fromSq, sq, d) && board[fromSq] == attackerKing) {
+            return true;
+        }
     }
 
-    char attacker_bishop = (attacker_side == WHITE) ? 'B' : 'b';
-    char attacker_rook = (attacker_side == WHITE) ? 'R' : 'r';
-    char attacker_queen = (attacker_side == WHITE) ? 'Q' : 'q';
+    char attackerBishop = (attackerSide == white) ? 'B' : 'b';
+    char attackerRook = (attackerSide == white) ? 'R' : 'r';
+    char attackerQueen = (attackerSide == white) ? 'Q' : 'q';
 
-    for (int d : BISHOP_DELTAS) {
+    for (int d : bishopDeltas) {
         int cur = sq - d;
         int prev = sq;
-        while (on_board(cur) && step_ok(cur, prev, d)) {
+
+        while (onBoard(cur) && stepOk(cur, prev, d)) {
             char p = board[cur];
+
             if (p != '.') {
-                if (p == attacker_bishop || p == attacker_queen) return true;
+                if (p == attackerBishop || p == attackerQueen) {
+                    return true;
+                }
+
                 break;
             }
+
             prev = cur;
             cur -= d;
         }
     }
 
-    for (int d : ROOK_DELTAS) {
+    for (int d : rookDeltas) {
         int cur = sq - d;
         int prev = sq;
-        while (on_board(cur) && step_ok(cur, prev, d)) {
+
+        while (onBoard(cur) && stepOk(cur, prev, d)) {
             char p = board[cur];
+
             if (p != '.') {
-                if (p == attacker_rook || p == attacker_queen) return true;
+                if (p == attackerRook || p == attackerQueen) {
+                    return true;
+                }
+
                 break;
             }
+
             prev = cur;
             cur -= d;
         }
     }
+
     return false;
 }
 
-bool Position::in_check(std::optional<char> side_opt) const {
-    char s = side_opt.value_or(side);
-    auto ksq = king_square(s);
-    if (!ksq) return false;
-    return attacked_by(*ksq, opponent(s));
+bool positionState::inCheck(std::optional<char> sideOpt) const {
+    char s = sideOpt.value_or(side);
+    auto ksq = kingSquare(s);
+
+    if (!ksq) {
+        return false;
+    }
+
+    return attackedBy(*ksq, opponent(s));
 }
 
-void Position::_pawn_moves(int sq, char piece, std::vector<Move>& moves) const {
-    char s = *piece_side(piece);
-    int direction = (s == WHITE) ? 8 : -8;
-    int start_rank = (s == WHITE) ? 1 : 6;
-    int promotion_rank = (s == WHITE) ? 6 : 1;
+void positionState::pawnMoves(int sq, char piece, std::vector<moveType>& moves) const {
+    char s = *pieceSide(piece);
+    int direction = (s == white) ? 8 : -8;
+    int startRank = (s == white) ? 1 : 6;
+    int promotionRank = (s == white) ? 6 : 1;
     char enemy = opponent(s);
 
     int one = sq + direction;
-    if (on_board(one) && board[one] == '.') {
-        if (rank_of(sq) == promotion_rank) {
+
+    if (onBoard(one) && board[one] == '.') {
+        if (rankOf(sq) == promotionRank) {
             for (char promo : {'Q', 'R', 'B', 'N'}) {
-                moves.emplace_back(sq, one, s == WHITE ? promo : std::tolower(promo), false, false, '.', piece);
+                moves.emplace_back(sq, one, s == white ? promo : std::tolower(promo), false, false, '.', piece);
             }
         } else {
             moves.emplace_back(sq, one, 0, false, false, '.', piece);
         }
 
         int two = sq + 2 * direction;
-        if (rank_of(sq) == start_rank && board[two] == '.') {
+
+        if (rankOf(sq) == startRank && board[two] == '.') {
             moves.emplace_back(sq, two, 0, false, false, '.', piece);
         }
     }
 
     for (int d : {direction + 1, direction - 1}) {
-        int to_sq = sq + d;
-        if (!on_board(to_sq) || std::abs(file_of(to_sq) - file_of(sq)) != 1) continue;
+        int toSq = sq + d;
 
-        char target = board[to_sq];
-        if (target != '.' && piece_side(target) == enemy) {
-            if (rank_of(sq) == promotion_rank) {
+        if (!onBoard(toSq) || std::abs(fileOf(toSq) - fileOf(sq)) != 1) {
+            continue;
+        }
+
+        char target = board[toSq];
+
+        if (target != '.' && pieceSide(target) == enemy) {
+            if (rankOf(sq) == promotionRank) {
                 for (char promo : {'Q', 'R', 'B', 'N'}) {
-                    moves.emplace_back(sq, to_sq, s == WHITE ? promo : std::tolower(promo), false, false, target, piece);
+                    moves.emplace_back(sq, toSq, s == white ? promo : std::tolower(promo), false, false, target, piece);
                 }
             } else {
-                moves.emplace_back(sq, to_sq, 0, false, false, target, piece);
+                moves.emplace_back(sq, toSq, 0, false, false, target, piece);
             }
         }
 
-        if (ep_square && to_sq == *ep_square) {
-            int cap_sq = to_sq - direction;
-            char cap_piece = board[cap_sq];
-            if (std::toupper(cap_piece) == 'P' && piece_side(cap_piece) == enemy) {
-                moves.emplace_back(sq, to_sq, 0, true, false, cap_piece, piece);
+        if (epSquare && toSq == *epSquare) {
+            int capSq = toSq - direction;
+            char capPiece = board[capSq];
+
+            if (std::toupper(capPiece) == 'P' && pieceSide(capPiece) == enemy) {
+                moves.emplace_back(sq, toSq, 0, true, false, capPiece, piece);
             }
         }
     }
 }
 
-void Position::_jump_moves(int sq, char piece, const std::vector<int>& deltas, std::vector<Move>& moves) const {
-    char s = *piece_side(piece);
+void positionState::jumpMoves(int sq, char piece, const std::vector<int>& deltas, std::vector<moveType>& moves) const {
+    char s = *pieceSide(piece);
+
     for (int d : deltas) {
-        int to_sq = sq + d;
-        if (!on_board(to_sq) || !step_ok(sq, to_sq, d)) continue;
-        char target = board[to_sq];
-        if (target == '.' || piece_side(target) != s) {
-            moves.emplace_back(sq, to_sq, 0, false, false, target, piece);
+        int toSq = sq + d;
+
+        if (!onBoard(toSq) || !stepOk(sq, toSq, d)) {
+            continue;
+        }
+
+        char target = board[toSq];
+
+        if (target == '.' || pieceSide(target) != s) {
+            moves.emplace_back(sq, toSq, 0, false, false, target, piece);
         }
     }
 }
 
-void Position::_slider_moves(int sq, char piece, const std::vector<int>& deltas, std::vector<Move>& moves) const {
-    char s = *piece_side(piece);
+void positionState::sliderMoves(int sq, char piece, const std::vector<int>& deltas, std::vector<moveType>& moves) const {
+    char s = *pieceSide(piece);
+
     for (int d : deltas) {
         int cur = sq + d;
         int prev = sq;
-        while (on_board(cur) && step_ok(prev, cur, d)) {
+
+        while (onBoard(cur) && stepOk(prev, cur, d)) {
             char target = board[cur];
+
             if (target == '.') {
                 moves.emplace_back(sq, cur, 0, false, false, '.', piece);
             } else {
-                if (piece_side(target) != s) moves.emplace_back(sq, cur, 0, false, false, target, piece);
+                if (pieceSide(target) != s) {
+                    moves.emplace_back(sq, cur, 0, false, false, target, piece);
+                }
+
                 break;
             }
+
             prev = cur;
             cur += d;
         }
     }
 }
 
-void Position::_castle_moves(int sq, char piece, std::vector<Move>& moves) const {
-    char s = *piece_side(piece);
-    // Added the missing B1 and B8 constants!
-    const int A1=0, B1=1, C1=2, D1=3, E1=4, F1=5, G1=6, H1=7;
-    const int A8=56, B8=57, C8=58, D8=59, E8=60, F8=61, G8=62, H8=63;
+void positionState::castleMoves(int sq, char piece, std::vector<moveType>& moves) const {
+    char s = *pieceSide(piece);
+    const int a1 = 0;
+    const int b1 = 1;
+    const int c1 = 2;
+    const int d1 = 3;
+    const int e1 = 4;
+    const int f1 = 5;
+    const int g1 = 6;
+    const int h1 = 7;
+    const int a8 = 56;
+    const int b8 = 57;
+    const int c8 = 58;
+    const int d8 = 59;
+    const int e8 = 60;
+    const int f8 = 61;
+    const int g8 = 62;
+    const int h8 = 63;
 
-    if (s == WHITE && sq == E1) {
+    if (s == white && sq == e1) {
         if (castling.find('K') != std::string::npos) {
-            if (board[F1] == '.' && board[G1] == '.' && !in_check(WHITE) &&
-                !attacked_by(F1, BLACK) && !attacked_by(G1, BLACK) && board[H1] == 'R') {
-                moves.emplace_back(sq, G1, 0, false, true, '.', piece);
+            if (board[f1] == '.' && board[g1] == '.' && !inCheck(white) && !attackedBy(f1, black) && !attackedBy(g1, black) && board[h1] == 'R') {
+                moves.emplace_back(sq, g1, 0, false, true, '.', piece);
             }
         }
+
         if (castling.find('Q') != std::string::npos) {
-            if (board[D1] == '.' && board[C1] == '.' && board[B1] == '.' &&
-                !in_check(WHITE) && !attacked_by(D1, BLACK) && !attacked_by(C1, BLACK) && board[A1] == 'R') {
-                moves.emplace_back(sq, C1, 0, false, true, '.', piece);
+            if (board[d1] == '.' && board[c1] == '.' && board[b1] == '.' && !inCheck(white) && !attackedBy(d1, black) && !attackedBy(c1, black) && board[a1] == 'R') {
+                moves.emplace_back(sq, c1, 0, false, true, '.', piece);
             }
         }
-    } else if (s == BLACK && sq == E8) {
+    } else if (s == black && sq == e8) {
         if (castling.find('k') != std::string::npos) {
-            if (board[F8] == '.' && board[G8] == '.' && !in_check(BLACK) &&
-                !attacked_by(F8, WHITE) && !attacked_by(G8, WHITE) && board[H8] == 'r') {
-                moves.emplace_back(sq, G8, 0, false, true, '.', piece);
+            if (board[f8] == '.' && board[g8] == '.' && !inCheck(black) && !attackedBy(f8, white) && !attackedBy(g8, white) && board[h8] == 'r') {
+                moves.emplace_back(sq, g8, 0, false, true, '.', piece);
             }
         }
+
         if (castling.find('q') != std::string::npos) {
-            if (board[D8] == '.' && board[C8] == '.' && board[B8] == '.' &&
-                !in_check(BLACK) && !attacked_by(D8, WHITE) && !attacked_by(C8, WHITE) && board[A8] == 'r') {
-                moves.emplace_back(sq, C8, 0, false, true, '.', piece);
+            if (board[d8] == '.' && board[c8] == '.' && board[b8] == '.' && !inCheck(black) && !attackedBy(d8, white) && !attackedBy(c8, white) && board[a8] == 'r') {
+                moves.emplace_back(sq, c8, 0, false, true, '.', piece);
             }
         }
     }
 }
 
-std::vector<Move> Position::generate_pseudo_legal_moves() const {
-    std::vector<Move> moves;
-    moves.reserve(40); // Pre-allocate memory to prevent resizing overhead
+std::vector<moveType> positionState::generatePseudoLegalMoves() const {
+    std::vector<moveType> moves;
+    moves.reserve(40);
+
     for (int sq = 0; sq < 64; ++sq) {
         char piece = board[sq];
-        if (piece == '.' || piece_side(piece) != side) continue;
+
+        if (piece == '.' || pieceSide(piece) != side) {
+            continue;
+        }
 
         char up = std::toupper(piece);
-        if (up == 'P') _pawn_moves(sq, piece, moves);
-        else if (up == 'N') _jump_moves(sq, piece, KNIGHT_DELTAS, moves);
-        else if (up == 'B') _slider_moves(sq, piece, BISHOP_DELTAS, moves);
-        else if (up == 'R') _slider_moves(sq, piece, ROOK_DELTAS, moves);
-        else if (up == 'Q') _slider_moves(sq, piece, QUEEN_DELTAS, moves);
-        else if (up == 'K') {
-            _jump_moves(sq, piece, KING_DELTAS, moves);
-            _castle_moves(sq, piece, moves);
+
+        if (up == 'P') {
+            pawnMoves(sq, piece, moves);
+        } else if (up == 'N') {
+            jumpMoves(sq, piece, knightDeltas, moves);
+        } else if (up == 'B') {
+            sliderMoves(sq, piece, bishopDeltas, moves);
+        } else if (up == 'R') {
+            sliderMoves(sq, piece, rookDeltas, moves);
+        } else if (up == 'Q') {
+            sliderMoves(sq, piece, queenDeltas, moves);
+        } else if (up == 'K') {
+            jumpMoves(sq, piece, kingDeltas, moves);
+            castleMoves(sq, piece, moves);
         }
     }
+
     return moves;
 }
 
-void remove_chars(std::string& s, const std::string& chars) {
+void removeChars(std::string& s, const std::string& chars) {
     s.erase(std::remove_if(s.begin(), s.end(), [&](char c) {
-        return chars.find(c) != std::string::npos;
-    }), s.end());
+                return chars.find(c) != std::string::npos;
+            }),
+            s.end());
 }
 
-Position Position::make_move(const Move& move) const {
-    Position pos = this->copy();
-    char piece = pos.board[move.from_sq];
-    char target = pos.board[move.to_sq];
+positionState positionState::makeMove(const moveType& moveData) const {
+    positionState pos = this->copy();
+    char piece = pos.board[moveData.fromSq];
+    char target = pos.board[moveData.toSq];
 
-    pos.board[move.from_sq] = '.';
-    pos.ep_square = std::nullopt;
+    pos.board[moveData.fromSq] = '.';
+    pos.epSquare = std::nullopt;
 
-    if (std::toupper(piece) == 'P' || target != '.' || move.is_ep) {
-        pos.halfmove_clock = 0;
+    if (std::toupper(piece) == 'P' || target != '.' || moveData.isEp) {
+        pos.halfmoveClock = 0;
     } else {
-        pos.halfmove_clock += 1;
+        pos.halfmoveClock += 1;
     }
 
-    if (move.is_ep) {
-        int direction = (*piece_side(piece) == WHITE) ? 8 : -8;
-        int cap_sq = move.to_sq - direction;
-        pos.board[cap_sq] = '.';
-        pos.board[move.to_sq] = piece;
-    } else if (move.is_castle) {
-        pos.board[move.to_sq] = piece;
+    if (moveData.isEp) {
+        int direction = (*pieceSide(piece) == white) ? 8 : -8;
+        int capSq = moveData.toSq - direction;
+        pos.board[capSq] = '.';
+        pos.board[moveData.toSq] = piece;
+    } else if (moveData.isCastle) {
+        pos.board[moveData.toSq] = piece;
         // Hardcoded integers for speed
-        if (move.to_sq == 6) { pos.board[7] = '.'; pos.board[5] = 'R'; }
-        else if (move.to_sq == 2) { pos.board[0] = '.'; pos.board[3] = 'R'; }
-        else if (move.to_sq == 62) { pos.board[63] = '.'; pos.board[61] = 'r'; }
-        else if (move.to_sq == 58) { pos.board[56] = '.'; pos.board[59] = 'r'; }
+        if (moveData.toSq == 6) {
+            pos.board[7] = '.';
+            pos.board[5] = 'R';
+        } else if (moveData.toSq == 2) {
+            pos.board[0] = '.';
+            pos.board[3] = 'R';
+        } else if (moveData.toSq == 62) {
+            pos.board[63] = '.';
+            pos.board[61] = 'r';
+        } else if (moveData.toSq == 58) {
+            pos.board[56] = '.';
+            pos.board[59] = 'r';
+        }
     } else {
-        pos.board[move.to_sq] = piece;
+        pos.board[moveData.toSq] = piece;
     }
 
-    if (move.promotion) pos.board[move.to_sq] = move.promotion;
-
-    if (std::toupper(piece) == 'P' && std::abs(move.to_sq - move.from_sq) == 16) {
-        pos.ep_square = (move.from_sq + move.to_sq) / 2;
+    if (moveData.promotion) {
+        pos.board[moveData.toSq] = moveData.promotion;
     }
 
-    std::string new_castling = pos.castling;
-    if (piece == 'K') remove_chars(new_castling, "KQ");
-    else if (piece == 'k') remove_chars(new_castling, "kq");
+    if (std::toupper(piece) == 'P' && std::abs(moveData.toSq - moveData.fromSq) == 16) {
+        pos.epSquare = (moveData.fromSq + moveData.toSq) / 2;
+    }
 
-    if (move.from_sq == 7 || move.to_sq == 7) remove_chars(new_castling, "K");
-    if (move.from_sq == 0 || move.to_sq == 0) remove_chars(new_castling, "Q");
-    if (move.from_sq == 63 || move.to_sq == 63) remove_chars(new_castling, "k");
-    if (move.from_sq == 56 || move.to_sq == 56) remove_chars(new_castling, "q");
+    std::string newCastling = pos.castling;
 
-    pos.castling = new_castling;
+    if (piece == 'K') {
+        removeChars(newCastling, "KQ");
+    } else if (piece == 'k') {
+        removeChars(newCastling, "kq");
+    }
+
+    if (moveData.fromSq == 7 || moveData.toSq == 7) {
+        removeChars(newCastling, "K");
+    }
+
+    if (moveData.fromSq == 0 || moveData.toSq == 0) {
+        removeChars(newCastling, "Q");
+    }
+
+    if (moveData.fromSq == 63 || moveData.toSq == 63) {
+        removeChars(newCastling, "k");
+    }
+
+    if (moveData.fromSq == 56 || moveData.toSq == 56) {
+        removeChars(newCastling, "q");
+    }
+
+    pos.castling = newCastling;
     pos.side = opponent(this->side);
-    if (this->side == BLACK) pos.fullmove_number += 1;
 
-    pos.history.push_back(pos.position_key());
+    if (this->side == black) {
+        pos.fullmoveNumber += 1;
+    }
+
+    pos.history.push_back(pos.positionKey());
     return pos;
 }
 
-std::vector<Move> Position::legal_moves() const {
-    std::vector<Move> legals;
+std::vector<moveType> positionState::legalMoves() const {
+    std::vector<moveType> legals;
     legals.reserve(40);
-    for (const auto& mv : generate_pseudo_legal_moves()) {
-        Position new_pos = make_move(mv);
-        if (!new_pos.in_check(opponent(new_pos.side))) legals.push_back(mv);
+
+    for (const auto& mv : generatePseudoLegalMoves()) {
+        positionState newPos = makeMove(mv);
+
+        if (!newPos.inCheck(opponent(newPos.side))) {
+            legals.push_back(mv);
+        }
     }
+
     return legals;
 }
 
-std::vector<Move> Position::legal_moves_list() const { return legal_moves(); }
+std::vector<moveType> positionState::legalMovesList() const {
+    return legalMoves();
+}
 
-bool Position::is_checkmate() const { return in_check(side) && legal_moves_list().empty(); }
-bool Position::is_stalemate() const { return !in_check(side) && legal_moves_list().empty(); }
+bool positionState::isCheckmate() const {
+    return inCheck(side) && legalMovesList().empty();
+}
 
-bool Position::is_threefold_repetition() const {
+bool positionState::isStalemate() const {
+    return !inCheck(side) && legalMovesList().empty();
+}
+
+bool positionState::isThreefoldRepetition() const {
     int count = 0;
-    std::uint64_t key = position_key();
+    std::uint64_t key = positionKey();
+
     for (const auto& h : history) {
-        if (h == key) count++;
+        if (h == key) {
+            count++;
+        }
     }
+
     return count >= 3;
 }
 
-bool Position::is_fifty_move_rule() const { return halfmove_clock >= 100; }
+bool positionState::isFiftyMoveRule() const {
+    return halfmoveClock >= 100;
+}
 
-bool Position::is_insufficient_material() const {
+bool positionState::isInsufficientMaterial() const {
     std::vector<char> pieces;
-    for (char p : board) if (p != '.') pieces.push_back(p);
 
-    auto sort_key = [](char a, char b) {
-        if (std::tolower(a) != std::tolower(b)) return std::tolower(a) < std::tolower(b);
-        return false;
-    };
-    std::vector<char> sorted_pieces = pieces;
-    std::stable_sort(sorted_pieces.begin(), sorted_pieces.end(), sort_key);
-    
-    if (sorted_pieces.size() == 2 && sorted_pieces[0] == 'K' && sorted_pieces[1] == 'k') return true;
-
-    std::vector<char> non_kings;
-    for (char p : pieces) if (std::toupper(p) != 'K') non_kings.push_back(p);
-
-    if (non_kings.size() == 1 && (std::toupper(non_kings[0]) == 'B' || std::toupper(non_kings[0]) == 'N')) return true;
-
-    if (non_kings.size() == 2 && std::toupper(non_kings[0]) == 'B' && std::toupper(non_kings[1]) == 'B') {
-        std::vector<int> bishop_squares;
-        for (int i = 0; i < 64; ++i) if (std::toupper(board[i]) == 'B') bishop_squares.push_back(i);
-        if (bishop_squares.size() == 2) {
-            int c1 = (file_of(bishop_squares[0]) + rank_of(bishop_squares[0])) % 2;
-            int c2 = (file_of(bishop_squares[1]) + rank_of(bishop_squares[1])) % 2;
-            if (c1 == c2) return true;
+    for (char p : board) {
+        if (p != '.') {
+            pieces.push_back(p);
         }
     }
+
+    auto sortKey = [](char a, char b) {
+        if (std::tolower(a) != std::tolower(b)) {
+            return std::tolower(a) < std::tolower(b);
+        }
+
+        return false;
+    };
+    std::vector<char> sortedPieces = pieces;
+    std::stable_sort(sortedPieces.begin(), sortedPieces.end(), sortKey);
+
+    if (sortedPieces.size() == 2 && sortedPieces[0] == 'K' && sortedPieces[1] == 'k') {
+        return true;
+    }
+
+    std::vector<char> nonKings;
+
+    for (char p : pieces) {
+        if (std::toupper(p) != 'K') {
+            nonKings.push_back(p);
+        }
+    }
+
+    if (nonKings.size() == 1 && (std::toupper(nonKings[0]) == 'B' || std::toupper(nonKings[0]) == 'N')) {
+        return true;
+    }
+
+    if (nonKings.size() == 2 && std::toupper(nonKings[0]) == 'B' && std::toupper(nonKings[1]) == 'B') {
+        std::vector<int> bishopSquares;
+
+        for (int i = 0; i < 64; ++i) {
+            if (std::toupper(board[i]) == 'B') {
+                bishopSquares.push_back(i);
+            }
+        }
+
+        if (bishopSquares.size() == 2) {
+            int c1 = (fileOf(bishopSquares[0]) + rankOf(bishopSquares[0])) % 2;
+            int c2 = (fileOf(bishopSquares[1]) + rankOf(bishopSquares[1])) % 2;
+
+            if (c1 == c2) {
+                return true;
+            }
+        }
+    }
+
     return false;
 }
 
-std::optional<TerminalState> Position::terminal_state() const {
-    bool checked = in_check(side);
-    std::vector<Move> moves = legal_moves();
+std::optional<terminalStateData> positionState::terminalState() const {
+    bool checked = inCheck(side);
+    std::vector<moveType> moves = legalMoves();
 
     if (moves.empty()) {
         if (checked) {
-            std::string winner = (side == WHITE) ? "Black" : "White";
-            return TerminalState{"checkmate", winner == "Black" ? "0-1" : "1-0", winner + " wins by checkmate"};
+            std::string winner = (side == white) ? "Black" : "White";
+            return terminalStateData{"checkmate", winner == "Black" ? "0-1" : "1-0", winner + " wins by checkmate"};
         }
-        return TerminalState{"stalemate", "1/2-1/2", "Draw by stalemate"};
+
+        return terminalStateData{"stalemate", "1/2-1/2", "Draw by stalemate"};
     }
 
-    if (is_insufficient_material()) return TerminalState{"insufficient_material", "1/2-1/2", "Draw by insufficient material"};
-    if (is_fifty_move_rule()) return TerminalState{"fifty_move_rule", "1/2-1/2", "Draw by fifty-move rule"};
-    if (is_threefold_repetition()) return TerminalState{"threefold_repetition", "1/2-1/2", "Draw by threefold repetition"};
+    if (isInsufficientMaterial()) {
+        return terminalStateData{"insufficient_material", "1/2-1/2", "Draw by insufficient material"};
+    }
+
+    if (isFiftyMoveRule()) {
+        return terminalStateData{"fifty_move_rule", "1/2-1/2", "Draw by fifty-move rule"};
+    }
+
+    if (isThreefoldRepetition()) {
+        return terminalStateData{"threefold_repetition", "1/2-1/2", "Draw by threefold repetition"};
+    }
+
     return std::nullopt;
 }
 
 // OPTIMIZED: Uses fast 2D arrays instead of dynamic map allocations!
-int evaluate_pawn_structure(const std::vector<int>& white_pawns, const std::vector<int>& black_pawns) {
+int evaluatePawnStructure(const std::vector<int>& whitePawns, const std::vector<int>& blackPawns, bool endgame) {
     int score = 0;
-    
-    int w_counts[8] = {0};
-    int b_counts[8] = {0};
-    int w_ranks[8][8]; 
-    int b_ranks[8][8];
 
-    for (int sq : white_pawns) {
-        int f = file_of(sq);
-        w_ranks[f][w_counts[f]++] = rank_of(sq);
+    int wCounts[8] = {0};
+    int bCounts[8] = {0};
+    int wRanks[8][8];
+    int bRanks[8][8];
+
+    for (int sq : whitePawns) {
+        int f = fileOf(sq);
+        wRanks[f][wCounts[f]++] = rankOf(sq);
     }
-    for (int sq : black_pawns) {
-        int f = file_of(sq);
-        b_ranks[f][b_counts[f]++] = rank_of(sq);
+
+    for (int sq : blackPawns) {
+        int f = fileOf(sq);
+        bRanks[f][bCounts[f]++] = rankOf(sq);
     }
 
     for (int f = 0; f < 8; ++f) {
-        if (w_counts[f] > 1) score -= 12 * (w_counts[f] - 1);
-        if (b_counts[f] > 1) score += 12 * (b_counts[f] - 1);
-
-        bool w_isolated = (f == 0 || w_counts[f-1] == 0) && (f == 7 || w_counts[f+1] == 0);
-        bool b_isolated = (f == 0 || b_counts[f-1] == 0) && (f == 7 || b_counts[f+1] == 0);
-        
-        if (w_isolated) score -= 10 * w_counts[f];
-        if (b_isolated) score += 10 * b_counts[f];
-
-        for (int i = 0; i < w_counts[f]; ++i) {
-            int r = w_ranks[f][i];
-            bool blocked = false;
-            for (int ef = std::max(0, f - 1); ef <= std::min(7, f + 1); ++ef) {
-                for (int j = 0; j < b_counts[ef]; ++j) {
-                    if (b_ranks[ef][j] > r) { blocked = true; break; }
-                }
-                if (blocked) break;
-            }
-            if (!blocked) score += 15 + 5 * r;
+        if (wCounts[f] > 1) {
+            score -= 12 * (wCounts[f] - 1);
         }
 
-        for (int i = 0; i < b_counts[f]; ++i) {
-            int r = b_ranks[f][i];
-            bool blocked = false;
+        if (bCounts[f] > 1) {
+            score += 12 * (bCounts[f] - 1);
+        }
+
+        bool wIsolated = (f == 0 || wCounts[f - 1] == 0) && (f == 7 || wCounts[f + 1] == 0);
+        bool bIsolated = (f == 0 || bCounts[f - 1] == 0) && (f == 7 || bCounts[f + 1] == 0);
+
+        if (wIsolated) {
+            score -= 10 * wCounts[f];
+        }
+
+        if (bIsolated) {
+            score += 10 * bCounts[f];
+        }
+
+        for (int i = 0; i < wCounts[f]; ++i) {
+            int r = wRanks[f][i];
+            bool passed = true;
+
             for (int ef = std::max(0, f - 1); ef <= std::min(7, f + 1); ++ef) {
-                for (int j = 0; j < w_counts[ef]; ++j) {
-                    if (w_ranks[ef][j] < r) { blocked = true; break; }
+                for (int j = 0; j < bCounts[ef]; ++j) {
+                    if (bRanks[ef][j] > r) {
+                        passed = false;
+                        break;
+                    }
                 }
-                if (blocked) break;
+
+                if (!passed) {
+                    break;
+                }
             }
-            if (!blocked) score -= 15 + 5 * (7 - r);
+
+            if (!passed) {
+                continue;
+            }
+
+            int advancement = std::max(0, r - 1);
+            int passedBonus = 15 + 5 * advancement;
+
+            if (endgame) {
+                passedBonus += 5 + 3 * advancement;
+            }
+
+            score += passedBonus;
+        }
+
+        for (int i = 0; i < bCounts[f]; ++i) {
+            int r = bRanks[f][i];
+            bool passed = true;
+
+            for (int ef = std::max(0, f - 1); ef <= std::min(7, f + 1); ++ef) {
+                for (int j = 0; j < wCounts[ef]; ++j) {
+                    if (wRanks[ef][j] < r) {
+                        passed = false;
+                        break;
+                    }
+                }
+
+                if (!passed) {
+                    break;
+                }
+            }
+
+            if (!passed) {
+                continue;
+            }
+
+            int advancement = std::max(0, 6 - r);
+            int passedBonus = 15 + 5 * advancement;
+
+            if (endgame) {
+                passedBonus += 5 + 3 * advancement;
+            }
+
+            score -= passedBonus;
         }
     }
+
     return score;
 }
 
-int king_centrality(int sq) {
-    int f = file_of(sq), r = rank_of(sq);
+int kingCentrality(int sq) {
+    int f = fileOf(sq), r = rankOf(sq);
     return 14 - (std::abs(3.5 - f) + std::abs(3.5 - r)) * 4;
 }
 
-int count_pseudo_moves(const Position& pos) {
-    return pos.generate_pseudo_legal_moves().size();
+int countPseudoMoves(const positionState& pos) {
+    return pos.generatePseudoLegalMoves().size();
 }
 
 // OPTIMIZED: Uses fixed memory to prevent dynamic unordered_map thrashing.
-struct EvalCacheEntry { std::uint64_t key; int score; };
-const int EVAL_CACHE_SIZE = 500000;
-static std::vector<EvalCacheEntry> EVAL_CACHE(EVAL_CACHE_SIZE, {0, 0});
+struct evalCacheEntry {
+    std::uint64_t key;
+    int score;
+};
+const int evalCacheSize = 500000;
+static std::vector<evalCacheEntry> evalCache(evalCacheSize, {0, 0});
 
-int evaluate(Position& pos) {
-    std::uint64_t hash_val = pos.position_key();
-    int cache_index = static_cast<int>(hash_val % EVAL_CACHE_SIZE);
+void clearEvaluationCache() {
+    for (auto& entry : evalCache) {
+        entry = {0, 0};
+    }
+}
 
-    if (EVAL_CACHE[cache_index].key == hash_val) {
-        return EVAL_CACHE[cache_index].score;
+int evaluate(positionState& pos) {
+    std::uint64_t hashVal = pos.positionKey();
+    int cacheIndex = static_cast<int>(hashVal % evalCacheSize);
+
+    if (evalCache[cacheIndex].key == hashVal) {
+        return evalCache[cacheIndex].score;
     }
 
-    int white_material = 0, black_material = 0, white_ps = 0, black_ps = 0;
-    int white_bishops = 0, black_bishops = 0, total_non_pawn_material = 0;
-    std::vector<int> white_pawns, black_pawns;
-    white_pawns.reserve(8); black_pawns.reserve(8);
-    std::optional<int> white_king, black_king;
+    int whiteMaterial = 0, blackMaterial = 0, whitePs = 0, blackPs = 0;
+    int whiteBishops = 0, blackBishops = 0, totalNonPawnMaterial = 0;
+    std::vector<int> whitePawns, blackPawns;
+    whitePawns.reserve(8);
+    blackPawns.reserve(8);
+    std::optional<int> whiteKing, blackKing;
 
     for (int sq = 0; sq < 64; ++sq) {
         char piece = pos.board[sq];
-        if (piece == '.') continue;
-        
-        int val = piece_value(piece);
+
+        if (piece == '.') {
+            continue;
+        }
+
+        int val = pieceValue(piece);
         char up = std::toupper(static_cast<unsigned char>(piece));
-        if (up != 'P' && up != 'K') total_non_pawn_material += val;
+
+        if (up != 'P' && up != 'K') {
+            totalNonPawnMaterial += val;
+        }
 
         if (std::isupper(static_cast<unsigned char>(piece))) {
-            white_material += val;
-            if (up == 'B') white_bishops++;
-            if (up == 'P') white_pawns.push_back(sq);
-            else if (up == 'K') white_king = sq;
-            else white_ps += pst_for_piece(up)[sq];
+            whiteMaterial += val;
+
+            if (up == 'B') {
+                whiteBishops++;
+            }
+
+            if (up == 'P') {
+                whitePawns.push_back(sq);
+                whitePs += pstPawn[sq];
+            } else if (up == 'K') {
+                whiteKing = sq;
+            } else {
+                whitePs += pstForPiece(up)[sq];
+            }
         } else {
-            black_material += val;
-            if (up == 'B') black_bishops++;
-            if (up == 'P') black_pawns.push_back(sq);
-            else if (up == 'K') black_king = sq;
-            else black_ps += pst_for_piece(up)[mirror_sq(sq)];
+            blackMaterial += val;
+
+            if (up == 'B') {
+                blackBishops++;
+            }
+
+            if (up == 'P') {
+                blackPawns.push_back(sq);
+                blackPs += pstPawn[mirrorSq(sq)];
+            } else if (up == 'K') {
+                blackKing = sq;
+            } else {
+                blackPs += pstForPiece(up)[mirrorSq(sq)];
+            }
         }
     }
 
-    bool endgame = total_non_pawn_material <= 2600;
-    if (white_king) white_ps += endgame ? PST_KING_END[*white_king] : PST_KING_MID[*white_king];
-    if (black_king) black_ps += endgame ? PST_KING_END[mirror_sq(*black_king)] : PST_KING_MID[mirror_sq(*black_king)];
+    bool endgame = totalNonPawnMaterial <= 2600;
 
-    int score = (white_material - black_material) + (white_ps - black_ps);
-    if (white_bishops >= 2) score += 30;
-    if (black_bishops >= 2) score -= 30;
-
-    score += evaluate_pawn_structure(white_pawns, black_pawns);
-
-    char current_side = pos.side;
-    int my_moves = count_pseudo_moves(pos);
-    pos.side = opponent(pos.side);
-    int opp_moves = count_pseudo_moves(pos);
-    pos.side = current_side;
-    
-    int mobility_bonus = 3 * (my_moves - opp_moves);
-    score += (current_side == WHITE) ? mobility_bonus : -mobility_bonus;
-
-    if (endgame && white_king && black_king) {
-        score += king_centrality(*white_king);
-        score -= king_centrality(*black_king);
+    if (whiteKing) {
+        whitePs += endgame ? pstKingEnd[*whiteKing] : pstKingMid[*whiteKing];
     }
 
-    int final_score = (pos.side == WHITE) ? score : -score;
-    
-    // Save to fixed-size array cache
-    EVAL_CACHE[cache_index] = {hash_val, final_score};
-    
-    return final_score;
+    if (blackKing) {
+        blackPs += endgame ? pstKingEnd[mirrorSq(*blackKing)] : pstKingMid[mirrorSq(*blackKing)];
+    }
+
+    int score = (whiteMaterial - blackMaterial) + (whitePs - blackPs);
+
+    if (whiteBishops >= 2) {
+        score += 30;
+    }
+
+    if (blackBishops >= 2) {
+        score -= 30;
+    }
+
+    score += evaluatePawnStructure(whitePawns, blackPawns, endgame);
+
+    char currentSide = pos.side;
+    int myMoves = countPseudoMoves(pos);
+    pos.side = opponent(pos.side);
+    int oppMoves = countPseudoMoves(pos);
+    pos.side = currentSide;
+
+    int mobilityBonus = 3 * (myMoves - oppMoves);
+    score += (currentSide == white) ? mobilityBonus : -mobilityBonus;
+
+    if (endgame && whiteKing && blackKing) {
+        score += kingCentrality(*whiteKing);
+        score -= kingCentrality(*blackKing);
+    }
+
+    int finalScore = (pos.side == white) ? score : -score;
+
+    evalCache[cacheIndex] = {hashVal, finalScore};
+
+    return finalScore;
 }
 
 std::vector<std::string> split(const std::string& s, char delimiter) {
     std::vector<std::string> tokens;
     std::string token;
     std::istringstream tokenStream(s);
+
     while (std::getline(tokenStream, token, delimiter)) {
-        if (!token.empty()) tokens.push_back(token);
+        if (!token.empty()) {
+            tokens.push_back(token);
+        }
     }
+
     return tokens;
 }
 
-Position parse_fen(const std::string& fen) {
+positionState parseFen(const std::string& fen) {
     auto parts = split(fen, ' ');
-    std::string board_part = parts[0];
+    std::string boardPart = parts[0];
     char side = parts[1][0];
     std::string castling = parts[2] != "-" ? parts[2] : "";
-    std::optional<int> ep = parts[3] != "-" ? std::make_optional(str_to_sq(parts[3])) : std::nullopt;
+    std::optional<int> ep = parts[3] != "-" ? std::make_optional(strToSq(parts[3])) : std::nullopt;
     int halfmove = std::stoi(parts[4]);
     int fullmove = std::stoi(parts[5]);
 
     std::vector<char> board;
     board.reserve(64);
-    auto ranks = split(board_part, '/');
+    auto ranks = split(boardPart, '/');
     std::reverse(ranks.begin(), ranks.end());
+
     for (const auto& rank : ranks) {
         for (char ch : rank) {
             if (std::isdigit(ch)) {
-                for (int i = 0; i < ch - '0'; ++i) board.push_back('.');
+                for (int i = 0; i < ch - '0'; ++i) {
+                    board.push_back('.');
+                }
             } else {
                 board.push_back(ch);
             }
         }
     }
-    return Position(board, side, castling, ep, halfmove, fullmove, {});
+
+    return positionState(board, side, castling, ep, halfmove, fullmove, {});
 }
 
-std::string to_fen(const Position& pos) {
+std::string toFen(const positionState& pos) {
     std::vector<std::string> rows;
+
     for (int r = 7; r >= 0; --r) {
         std::string row = "";
         int empty = 0;
+
         for (int f = 0; f < 8; ++f) {
             char p = pos.board[r * 8 + f];
-            if (p == '.') empty++;
-            else {
-                if (empty) { row += std::to_string(empty); empty = 0; }
+
+            if (p == '.') {
+                empty++;
+            } else {
+                if (empty) {
+                    row += std::to_string(empty);
+                    empty = 0;
+                }
+
                 row += p;
             }
         }
-        if (empty) row += std::to_string(empty);
+
+        if (empty) {
+            row += std::to_string(empty);
+        }
+
         rows.push_back(row);
     }
-    std::string board_part = rows[0];
-    for (size_t i = 1; i < rows.size(); ++i) board_part += "/" + rows[i];
-    
+
+    std::string boardPart = rows[0];
+
+    for (size_t i = 1; i < rows.size(); ++i) {
+        boardPart += "/" + rows[i];
+    }
+
     std::string castling = pos.castling.empty() ? "-" : pos.castling;
-    std::string ep = pos.ep_square ? sq_to_str(*pos.ep_square) : "-";
-    
-    return board_part + " " + pos.side + " " + castling + " " + ep + " " + 
-           std::to_string(pos.halfmove_clock) + " " + std::to_string(pos.fullmove_number);
+    std::string ep = pos.epSquare ? sqToStr(*pos.epSquare) : "-";
+
+    return boardPart + " " + pos.side + " " + castling + " " + ep + " " + std::to_string(pos.halfmoveClock) + " " + std::to_string(pos.fullmoveNumber);
 }

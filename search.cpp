@@ -10,23 +10,29 @@
 #include <vector>
 #include <functional>
 
-extern std::string to_fen(const Position& pos);
+extern std::string toFen(const positionState& pos);
 
-std::string get_base_fen(const std::string& full_fen) {
+std::string getBaseFen(const std::string& fullFen) {
     int spaces = 0;
     std::string base = "";
     base.reserve(64);
 
-    for (char c : full_fen) {
-        if (c == ' ') spaces++;
-        if (spaces == 2) break;
+    for (char c : fullFen) {
+        if (c == ' ') {
+            spaces++;
+        }
+
+        if (spaces == 2) {
+            break;
+        }
+
         base += c;
     }
 
     return base;
 }
 
-static const std::unordered_map<std::string, std::string> OPENING_BOOK = {
+static const std::unordered_map<std::string, std::string> openingBook = {
     // 1. e4
     {"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w", "e2e4"},
 
@@ -37,7 +43,7 @@ static const std::unordered_map<std::string, std::string> OPENING_BOOK = {
     {"r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w", "f1c4"},
 
     // --- Giuoco Piano (3... Bc5) ---
-    {"r1bqkbnr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w", "c2c3"}, // Main Line 4. c3
+    {"r1bqkbnr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w", "c2c3"},  // Main Line 4. c3
     {"r1bqk2r/pppp1ppp/2n2n2/2b1p3/2BPP3/2P2N2/PP3PPP/RNBQK2R w", "d2d4"}, // 5. d4
     {"r1bqk2r/pp1p1ppp/2n2n2/2b1p3/2BPP3/2P2N2/PP3PPP/RNBQK2R b", "e5d4"},
     {"r1bqk2r/pp1p1ppp/2n2n2/2b5/2BpP3/2P2N2/PP3PPP/RNBQK2R w", "c3d4"},
@@ -91,7 +97,7 @@ static const std::unordered_map<std::string, std::string> OPENING_BOOK = {
     {"rn1qkbnr/pp2pppp/2p5/5b2/3PN3/8/PPP2PPP/R1BQKBNR w", "e4g3"},
     {"rn1qkbnr/pp2pppp/2p5/6b1/3P4/6N1/PPP2PPP/R1BQKBNR b", "g6g6"},
     {"rn1qkbnr/pp2ppp1/2p3b1/8/3P4/6N1/PPP2PPP/R1BQKBNR w", "h2h4"}, // Classical Main
-    
+
     // --- Classical/Main Line (4. Nxe4) ---
     {"rnbqkbnr/pp2pppp/2p5/8/3PN3/8/PPP2PPP/R1BQKBNR b", "g8f6"},
     {"rnbqkb1r/pp2pppp/2p2N2/8/3P4/8/PPP2PPP/R1BQKBNR b", "e7f6"},
@@ -140,302 +146,342 @@ static const std::unordered_map<std::string, std::string> OPENING_BOOK = {
     {"rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b", "d5c4"},
     {"rnbqkbnr/ppp1pppp/8/8/2pP4/5N2/PP2PPPP/RNBQKB1R b", "g8f6"},
     {"rnbqkb1r/ppp1pppp/5n2/8/2pP4/4PN2/PP3PPP/RNBQKB1R b", "e7e6"},
-    {"rnbqkb1r/ppp2ppp/4pn2/8/2BP4/4PN2/PP3PPP/RNBQK2R b", "c7c5"}
-};
+    {"rnbqkb1r/ppp2ppp/4pn2/8/2BP4/4PN2/PP3PPP/RNBQK2R b", "c7c5"}};
 
-enum class TTFlag { NONE, EXACT, LOWERBOUND, UPPERBOUND };
+enum class ttFlag { none,
+                    exact,
+                    lowerBound,
+                    upperBound };
 
-struct TTEntry {
-    std::uint64_t hash_key;
+struct ttEntry {
+    std::uint64_t hashKey;
     int score;
     int depth;
-    TTFlag flag;
-    Move best_move;
+    ttFlag flag;
+    moveType bestMove;
 };
 
-const int TT_SIZE = 1000000;
-const int MAX_PLY = 128;
-const int KILLER_SLOTS = 2;
+const int ttSize = 1000000;
+const int maxPly = 128;
+const int killerSlots = 2;
+const int maxQuiescencePly = 64;
 
-static std::vector<TTEntry> TT(TT_SIZE, {0, 0, 0, TTFlag::NONE, Move()});
-static std::array<std::array<Move, KILLER_SLOTS>, MAX_PLY> killer_moves{};
-static std::array<std::array<int, 64>, 64> history_heuristic{};
-static SearchStats last_search_stats;
-static SearchStats* active_search_stats = nullptr;
+static std::vector<ttEntry> transpositionTable(ttSize, {0, 0, 0, ttFlag::none, moveType()});
+static std::array<std::array<moveType, killerSlots>, maxPly> killerMoves{};
+static std::array<std::array<int, 64>, 64> historyHeuristic{};
+static searchStats lastSearchStats;
+static searchStats* activeSearchStats = nullptr;
 
 namespace {
-using SearchClock = std::chrono::steady_clock;
+using searchClock = std::chrono::steady_clock;
 
-void count_regular_search_node() {
-    if (!active_search_stats) {
+void countRegularSearchNode() {
+    if (!activeSearchStats) {
         return;
     }
 
-    active_search_stats->regular_search_nodes++;
-    active_search_stats->total_nodes++;
+    activeSearchStats->regularSearchNodes++;
+    activeSearchStats->totalNodes++;
 }
 
-void count_quiescence_node() {
-    if (!active_search_stats) {
+void countQuiescenceNode() {
+    if (!activeSearchStats) {
         return;
     }
 
-    active_search_stats->quiescence_nodes++;
-    active_search_stats->total_nodes++;
+    activeSearchStats->quiescenceNodes++;
+    activeSearchStats->totalNodes++;
 }
 
-void count_tt_probe(bool hit) {
-    if (!active_search_stats) {
+void countTtProbe(bool hit) {
+    if (!activeSearchStats) {
         return;
     }
 
-    active_search_stats->tt_probes++;
+    activeSearchStats->ttProbes++;
+
     if (hit) {
-        active_search_stats->tt_hits++;
+        activeSearchStats->ttHits++;
     }
 }
 
-void count_beta_cutoff() {
-    if (!active_search_stats) {
+void countBetaCutoff() {
+    if (!activeSearchStats) {
         return;
     }
 
-    active_search_stats->beta_cutoffs++;
+    activeSearchStats->betaCutoffs++;
 }
 
-void update_search_metrics(SearchStats& stats, SearchClock::time_point start, SearchClock::time_point end) {
-    stats.elapsed_microseconds = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(end - start).count());
+void updateSearchMetrics(searchStats& stats, searchClock::time_point start, searchClock::time_point end) {
+    stats.elapsedMicroseconds = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(end - start).count());
 
-    if (stats.elapsed_microseconds > 0) {
-        stats.nodes_per_second = static_cast<double>(stats.total_nodes) * 1000000.0 / stats.elapsed_microseconds;
+    if (stats.elapsedMicroseconds > 0) {
+        stats.nodesPerSecond = static_cast<double>(stats.totalNodes) * 1000000.0 / stats.elapsedMicroseconds;
     } else {
-        stats.nodes_per_second = 0.0;
+        stats.nodesPerSecond = 0.0;
     }
 
-    if (stats.tt_probes > 0) {
-        stats.tt_hit_percentage = 100.0 * static_cast<double>(stats.tt_hits) / stats.tt_probes;
+    if (stats.ttProbes > 0) {
+        stats.ttHitPercentage = 100.0 * static_cast<double>(stats.ttHits) / stats.ttProbes;
     } else {
-        stats.tt_hit_percentage = 0.0;
+        stats.ttHitPercentage = 0.0;
     }
 }
 
-SearchStats subtract_search_stats(const SearchStats& current, const SearchStats& previous) {
-    SearchStats difference;
-    difference.regular_search_nodes = current.regular_search_nodes - previous.regular_search_nodes;
-    difference.quiescence_nodes = current.quiescence_nodes - previous.quiescence_nodes;
-    difference.total_nodes = current.total_nodes - previous.total_nodes;
-    difference.tt_probes = current.tt_probes - previous.tt_probes;
-    difference.tt_hits = current.tt_hits - previous.tt_hits;
-    difference.beta_cutoffs = current.beta_cutoffs - previous.beta_cutoffs;
+searchStats subtractSearchStats(const searchStats& current, const searchStats& previous) {
+    searchStats difference;
+    difference.regularSearchNodes = current.regularSearchNodes - previous.regularSearchNodes;
+    difference.quiescenceNodes = current.quiescenceNodes - previous.quiescenceNodes;
+    difference.totalNodes = current.totalNodes - previous.totalNodes;
+    difference.ttProbes = current.ttProbes - previous.ttProbes;
+    difference.ttHits = current.ttHits - previous.ttHits;
+    difference.betaCutoffs = current.betaCutoffs - previous.betaCutoffs;
     return difference;
 }
 
-void print_search_stats_line(const std::string& label, const SearchStats& stats) {
-    std::cout << "  " << label
-              << ": nodes " << stats.total_nodes
-              << " (regular " << stats.regular_search_nodes
-              << ", quiescence " << stats.quiescence_nodes << ")"
-              << ", nps " << static_cast<std::uint64_t>(stats.nodes_per_second)
-              << ", elapsed " << (stats.elapsed_microseconds / 1000.0) << " ms"
-              << ", TT " << std::fixed << std::setprecision(1) << stats.tt_hit_percentage
-              << "% (" << stats.tt_hits << "/" << stats.tt_probes << ")"
-              << ", beta cutoffs " << stats.beta_cutoffs << std::defaultfloat << std::setprecision(6) << std::endl;
+void printSearchStatsLine(const std::string& label, const searchStats& stats) {
+    std::cout << "  " << label << ": nodes " << stats.totalNodes << " (regular " << stats.regularSearchNodes << ", quiescence " << stats.quiescenceNodes << ")" << ", nps " << static_cast<std::uint64_t>(stats.nodesPerSecond) << ", elapsed " << (stats.elapsedMicroseconds / 1000.0) << " ms" << ", TT " << std::fixed << std::setprecision(1) << stats.ttHitPercentage << "% (" << stats.ttHits << "/" << stats.ttProbes << ")" << ", beta cutoffs " << stats.betaCutoffs << std::defaultfloat << std::setprecision(6) << std::endl;
 }
 
-void print_search_report(int fullmove_number, int depth, const Move& best_move, int best_score, const SearchStats& iteration_stats, const SearchStats& cumulative_stats) {
-    std::cout << "[" << fullmove_number << "] Depth " << depth
-              << " best: " << best_move.uci()
-              << " score " << best_score << " cp" << std::endl;
-    print_search_stats_line("Iteration", iteration_stats);
-    print_search_stats_line("Cumulative", cumulative_stats);
+void printSearchReport(int fullmoveNumber, int depth, const moveType& bestMove, int bestScore, const searchStats& iterationStats, const searchStats& cumulativeStats) {
+    std::cout << "[" << fullmoveNumber << "] Depth " << depth << " best: " << bestMove.uci() << " score " << bestScore << " cp" << std::endl;
+    printSearchStatsLine("Iteration", iterationStats);
+    printSearchStatsLine("Cumulative", cumulativeStats);
 }
 
-void clear_search_heuristics() {
-    for (auto& killers_at_ply : killer_moves) {
-        killers_at_ply.fill(Move());
+void clearSearchHeuristics() {
+    for (auto& killersAtPly : killerMoves) {
+        killersAtPly.fill(moveType());
     }
 
-    for (auto& from_row : history_heuristic) {
-        from_row.fill(0);
+    for (auto& fromRow : historyHeuristic) {
+        fromRow.fill(0);
     }
 }
 
-void register_killer(const Move& move, int ply) {
-    if (ply < 0 || ply >= MAX_PLY || !move.is_valid()) return;
-    if (killer_moves[ply][0].same_move(move)) return;
+void registerKiller(const moveType& moveData, int ply) {
+    if (ply < 0 || ply >= maxPly || !moveData.isValid()) {
+        return;
+    }
 
-    killer_moves[ply][1] = killer_moves[ply][0];
-    killer_moves[ply][0] = move;
+    if (killerMoves[ply][0].sameMove(moveData)) {
+        return;
+    }
+
+    killerMoves[ply][1] = killerMoves[ply][0];
+    killerMoves[ply][0] = moveData;
 }
 
-void register_history(const Move& move, int depth) {
-    if (!move.is_valid()) return;
+void registerHistory(const moveType& moveData, int depth) {
+    if (!moveData.isValid()) {
+        return;
+    }
 
-    int& history_score = history_heuristic[move.from_sq][move.to_sq];
-    history_score += depth * depth;
-    if (history_score > 200000) {
-        history_score /= 2;
+    int& historyScore = historyHeuristic[moveData.fromSq][moveData.toSq];
+    historyScore += depth * depth;
+
+    if (historyScore > 200000) {
+        historyScore /= 2;
     }
 }
 
-std::optional<Move> tt_best_move_for(const TTEntry& entry, std::uint64_t hash_key) {
-    if (entry.flag == TTFlag::NONE || entry.hash_key != hash_key || !entry.best_move.is_valid()) {
+std::optional<moveType> ttBestMoveFor(const ttEntry& entry, std::uint64_t hashKey) {
+    if (entry.flag == ttFlag::none || entry.hashKey != hashKey || !entry.bestMove.isValid()) {
         return std::nullopt;
     }
-    return entry.best_move;
+
+    return entry.bestMove;
 }
 
-std::vector<Move> tactical_moves(const Position& pos, const std::optional<Move>& tt_move = std::nullopt) {
-    std::vector<Move> moves;
+std::vector<moveType> tacticalMoves(const positionState& pos, const std::optional<moveType>& ttMove = std::nullopt) {
+    std::vector<moveType> moves;
     moves.reserve(16);
 
-    for (const auto& move : pos.generate_pseudo_legal_moves()) {
-        if (move.captured == '.' && !move.is_ep && !move.promotion) {
+    for (const auto& moveData : pos.generatePseudoLegalMoves()) {
+        if (moveData.captured == '.' && !moveData.isEp && !moveData.promotion) {
             continue;
         }
 
-        Position child = pos.make_move(move);
-        if (!child.in_check(opponent(child.side))) {
-            moves.push_back(move);
+        positionState child = pos.makeMove(moveData);
+
+        if (!child.inCheck(opponent(child.side))) {
+            moves.push_back(moveData);
         }
     }
 
-    std::stable_sort(
-        moves.begin(), moves.end(),
-        [&tt_move](const Move& a, const Move& b) {
-            return move_order_score(a, 0, tt_move) > move_order_score(b, 0, tt_move);
-        }
-    );
+    std::stable_sort(moves.begin(), moves.end(), [&ttMove](const moveType& a, const moveType& b) { return moveOrderScore(a, 0, ttMove) > moveOrderScore(b, 0, ttMove); });
 
     return moves;
 }
-}
+} // namespace
 
-int move_order_score(const Move& move, int ply, const std::optional<Move>& tt_move) {
-    if (tt_move.has_value() && move.same_move(*tt_move)) {
+int moveOrderScore(const moveType& moveData, int ply, const std::optional<moveType>& ttMove) {
+    if (ttMove.has_value() && moveData.sameMove(*ttMove)) {
         return 1000000;
     }
 
     int score = 0;
 
-    if (move.captured != '.') {
-        int victim = piece_value(move.captured);
-        int attacker = piece_value(move.piece);
+    if (moveData.captured != '.') {
+        int victim = pieceValue(moveData.captured);
+        int attacker = pieceValue(moveData.piece);
         score += 100000 + (10 * victim - attacker);
-    } else if (move.is_ep) {
-        score += 100000 + (10 * piece_value('P') - piece_value(move.piece));
+    } else if (moveData.isEp) {
+        score += 100000 + (10 * pieceValue('P') - pieceValue(moveData.piece));
     } else {
-        if (ply < MAX_PLY) {
-            if (killer_moves[ply][0].same_move(move)) {
+        if (ply < maxPly) {
+            if (killerMoves[ply][0].sameMove(moveData)) {
                 score += 9000;
-            } else if (killer_moves[ply][1].same_move(move)) {
+            } else if (killerMoves[ply][1].sameMove(moveData)) {
                 score += 8000;
             }
         }
-        score += history_heuristic[move.from_sq][move.to_sq];
+
+        score += historyHeuristic[moveData.fromSq][moveData.toSq];
     }
 
-    if (move.promotion) score += 7000 + piece_value(move.promotion);
-    if (move.is_castle) score += 30;
+    if (moveData.promotion) {
+        score += 7000 + pieceValue(moveData.promotion);
+    }
+
+    if (moveData.isCastle) {
+        score += 30;
+    }
 
     return score;
 }
 
-std::vector<Move> ordered_moves(const Position& pos, int ply, const std::optional<Move>& tt_move) {
-    std::vector<Move> moves = pos.legal_moves_list();
+std::vector<moveType> orderedMoves(const positionState& pos, int ply, const std::optional<moveType>& ttMove) {
+    std::vector<moveType> moves = pos.legalMovesList();
 
-    std::stable_sort(
-        moves.begin(), moves.end(),
-        [ply, &tt_move](const Move& a, const Move& b) {
-            return move_order_score(a, ply, tt_move) > move_order_score(b, ply, tt_move);
-        }
-    );
+    std::stable_sort(moves.begin(), moves.end(), [ply, &ttMove](const moveType& a, const moveType& b) { return moveOrderScore(a, ply, ttMove) > moveOrderScore(b, ply, ttMove); });
 
     return moves;
 }
 
-int quiescence(Position& pos, int alpha, int beta) {
-    count_quiescence_node();
+int quiescence(positionState& pos, int alpha, int beta, int ply) {
+    countQuiescenceNode();
 
-    int stand_pat = evaluate(pos);
+    if (pos.inCheck()) {
+        std::vector<moveType> evasions = pos.legalMovesList();
 
-    if (stand_pat >= beta) {
-        count_beta_cutoff();
+        if (evasions.empty()) {
+            return -mateScore + ply;
+        }
+
+        if (ply >= maxQuiescencePly) {
+            return alpha;
+        }
+
+        std::stable_sort(evasions.begin(), evasions.end(), [ply](const moveType& a, const moveType& b) { return moveOrderScore(a, ply) > moveOrderScore(b, ply); });
+
+        for (const auto& moveData : evasions) {
+            positionState child = pos.makeMove(moveData);
+            int score = -quiescence(child, -beta, -alpha, ply + 1);
+
+            if (score >= beta) {
+                countBetaCutoff();
+                return beta;
+            }
+
+            if (score > alpha) {
+                alpha = score;
+            }
+        }
+
+        return alpha;
+    }
+
+    int standPat = evaluate(pos);
+
+    if (standPat >= beta) {
+        countBetaCutoff();
         return beta;
     }
-    if (stand_pat > alpha) alpha = stand_pat;
 
-    std::vector<Move> cap_moves = tactical_moves(pos);
+    if (standPat > alpha) {
+        alpha = standPat;
+    }
 
-    for (const auto& move : cap_moves) {
-        Position child = pos.make_move(move);
-        int score = -quiescence(child, -beta, -alpha);
+    std::vector<moveType> capMoves = tacticalMoves(pos);
+
+    for (const auto& moveData : capMoves) {
+        positionState child = pos.makeMove(moveData);
+        int score = -quiescence(child, -beta, -alpha, ply + 1);
 
         if (score >= beta) {
-            count_beta_cutoff();
+            countBetaCutoff();
             return beta;
         }
-        if (score > alpha) alpha = score;
+
+        if (score > alpha) {
+            alpha = score;
+        }
     }
 
     return alpha;
 }
 
-int negamax(Position& pos, int depth, int alpha, int beta, int ply) {
-    count_regular_search_node();
+int negamax(positionState& pos, int depth, int alpha, int beta, int ply) {
+    countRegularSearchNode();
 
-    std::uint64_t hash = pos.position_key();
-    int index = static_cast<int>(hash % TT_SIZE);
-    const TTEntry& tt_entry = TT[index];
-    std::optional<Move> tt_move = tt_best_move_for(tt_entry, hash);
-    bool tt_match = tt_entry.flag != TTFlag::NONE && tt_entry.hash_key == hash;
-    count_tt_probe(tt_match);
+    std::uint64_t hash = pos.positionKey();
+    int index = static_cast<int>(hash % ttSize);
+    const ttEntry& ttData = transpositionTable[index];
+    std::optional<moveType> ttMove = ttBestMoveFor(ttData, hash);
+    bool ttMatch = ttData.flag != ttFlag::none && ttData.hashKey == hash;
+    countTtProbe(ttMatch);
 
-    // Transposition table lookup
-    if (tt_match && tt_entry.depth >= depth) {
-        if (tt_entry.flag == TTFlag::EXACT)
-            return tt_entry.score;
+    if (ttMatch && ttData.depth >= depth) {
+        if (ttData.flag == ttFlag::exact) {
+            return ttData.score;
+        }
 
-        if (tt_entry.flag == TTFlag::LOWERBOUND &&
-            tt_entry.score >= beta)
-            return tt_entry.score;
+        if (ttData.flag == ttFlag::lowerBound && ttData.score >= beta) {
+            return ttData.score;
+        }
 
-        if (tt_entry.flag == TTFlag::UPPERBOUND &&
-            tt_entry.score <= alpha)
-            return tt_entry.score;
+        if (ttData.flag == ttFlag::upperBound && ttData.score <= alpha) {
+            return ttData.score;
+        }
     }
 
-    int alpha_orig = alpha;
+    int alphaOrig = alpha;
 
-    auto terminal = pos.terminal_state();
+    auto terminal = pos.terminalState();
+
     if (terminal) {
-        if (terminal->type == "checkmate")
-            return -MATE_SCORE + ply;
+        if (terminal->type == "checkmate") {
+            return -mateScore + ply;
+        }
+
         return 0;
     }
 
-    if (depth == 0)
-        return quiescence(pos, alpha, beta);
+    if (depth == 0) {
+        return quiescence(pos, alpha, beta, ply);
+    }
 
-    int best = -INF;
-    Move best_move;
-    std::vector<Move> moves = ordered_moves(pos, ply, tt_move);
+    int best = -infinity;
+    moveType bestMove;
+    std::vector<moveType> moves = orderedMoves(pos, ply, ttMove);
 
-    if (moves.empty())
+    if (moves.empty()) {
         return 0;
+    }
 
     for (size_t i = 0; i < moves.size(); ++i) {
-        const auto& move = moves[i];
-        Position child = pos.make_move(move);
+        const auto& moveData = moves[i];
+        positionState child = pos.makeMove(moveData);
 
         int score;
-        bool is_quiet = (move.captured == '.' &&
-                         !move.promotion &&
-                         !move.is_castle);
+        bool isQuiet = moveData.captured == '.' && !moveData.promotion && !moveData.isCastle;
 
         // Late move reduction
-        if (depth >= 4 && i >= 4 && is_quiet) {
+        if (depth >= 4 && i >= 4 && isQuiet) {
             score = -negamax(child, depth - 2, -beta, -alpha, ply + 1);
+
             if (score > alpha) {
                 score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
             }
@@ -445,85 +491,90 @@ int negamax(Position& pos, int depth, int alpha, int beta, int ply) {
 
         if (score > best) {
             best = score;
-            best_move = move;
+            bestMove = moveData;
         }
 
-        if (best > alpha)
+        if (best > alpha) {
             alpha = best;
+        }
 
         if (alpha >= beta) {
-            count_beta_cutoff();
+            countBetaCutoff();
 
-            if (is_quiet) {
-                register_killer(move, ply);
-                register_history(move, depth);
+            if (isQuiet) {
+                registerKiller(moveData, ply);
+                registerHistory(moveData, depth);
             }
+
             break;
         }
     }
 
-    TTFlag flag = TTFlag::EXACT;
-    if (best <= alpha_orig)
-        flag = TTFlag::UPPERBOUND;
-    else if (best >= beta)
-        flag = TTFlag::LOWERBOUND;
+    ttFlag flag = ttFlag::exact;
 
-    TT[index] = {hash, best, depth, flag, best_move};
+    if (best <= alphaOrig) {
+        flag = ttFlag::upperBound;
+    } else if (best >= beta) {
+        flag = ttFlag::lowerBound;
+    }
+
+    transpositionTable[index] = {hash, best, depth, flag, bestMove};
 
     return best;
 }
 
-std::pair<std::optional<Move>, int> find_best_move(Position& pos, int depth) {
-    last_search_stats = SearchStats{};
+std::pair<std::optional<moveType>, int> findBestMove(positionState& pos, int depth) {
+    lastSearchStats = searchStats{};
 
-    std::string base_fen = get_base_fen(to_fen(pos));
+    std::string baseFen = getBaseFen(toFen(pos));
 
     // Opening book lookup
-    auto book_it = OPENING_BOOK.find(base_fen);
-    if (book_it != OPENING_BOOK.end()) {
-        std::string book_move_uci = book_it->second;
-        std::vector<Move> moves = pos.legal_moves_list();
+    auto bookIt = openingBook.find(baseFen);
 
-        for (const auto& move : moves) {
-            if (move.uci() == book_move_uci) {
-                std::cout << "[" << pos.fullmove_number
-                          << "] Bot confidently played book theory: "
-                          << book_move_uci << std::endl;
-                return {move, 0};
+    if (bookIt != openingBook.end()) {
+        std::string bookMoveUci = bookIt->second;
+        std::vector<moveType> moves = pos.legalMovesList();
+
+        for (const auto& moveData : moves) {
+            if (moveData.uci() == bookMoveUci) {
+                std::cout << "[" << pos.fullmoveNumber << "] Bot confidently played book theory: " << bookMoveUci << std::endl;
+                return {moveData, 0};
             }
         }
     }
 
-    clear_search_heuristics();
+    clearSearchHeuristics();
 
-    std::optional<Move> best_move = std::nullopt;
-    int best_score = -INF;
+    std::optional<moveType> bestMove = std::nullopt;
+    int bestScore = -infinity;
 
-    std::vector<Move> root_moves = ordered_moves(pos, 0);
-    if (root_moves.empty())
+    std::vector<moveType> rootMoves = orderedMoves(pos, 0);
+
+    if (rootMoves.empty()) {
         return {std::nullopt, 0};
+    }
 
-    SearchStats cumulative_stats;
-    SearchClock::time_point search_start = SearchClock::now();
-    active_search_stats = &cumulative_stats;
+    searchStats cumulativeStats;
+    searchClock::time_point searchStart = searchClock::now();
+    activeSearchStats = &cumulativeStats;
 
-    for (int current_depth = 1; current_depth <= depth; ++current_depth) {
-        SearchStats iteration_start_stats = cumulative_stats;
-        SearchClock::time_point iteration_start = SearchClock::now();
-        int alpha = -INF;
-        int beta = INF;
-        int iteration_best_score = -INF;
-        std::optional<Move> iteration_best_move = best_move;
+    for (int currentDepth = 1; currentDepth <= depth; ++currentDepth) {
+        searchStats iterationStartStats = cumulativeStats;
+        searchClock::time_point iterationStart = searchClock::now();
+        int alpha = -infinity;
+        int beta = infinity;
+        int iterationBestScore = -infinity;
+        std::optional<moveType> iterationBestMove = bestMove;
 
-        root_moves = ordered_moves(pos, 0, best_move);
+        rootMoves = orderedMoves(pos, 0, bestMove);
 
-        for (const auto& move : root_moves) {
-            Position child = pos.make_move(move);
-            int score = -negamax(child, current_depth - 1, -beta, -alpha, 1);
+        for (const auto& moveData : rootMoves) {
+            positionState child = pos.makeMove(moveData);
+            int score = -negamax(child, currentDepth - 1, -beta, -alpha, 1);
 
-            if (!iteration_best_move.has_value() || score > iteration_best_score) {
-                iteration_best_score = score;
-                iteration_best_move = move;
+            if (!iterationBestMove.has_value() || score > iterationBestScore) {
+                iterationBestScore = score;
+                iterationBestMove = moveData;
             }
 
             if (score > alpha) {
@@ -531,27 +582,27 @@ std::pair<std::optional<Move>, int> find_best_move(Position& pos, int depth) {
             }
         }
 
-        if (iteration_best_move.has_value()) {
-            best_move = iteration_best_move;
-            best_score = iteration_best_score;
+        if (iterationBestMove.has_value()) {
+            bestMove = iterationBestMove;
+            bestScore = iterationBestScore;
         }
 
-        SearchClock::time_point now = SearchClock::now();
-        SearchStats iteration_stats = subtract_search_stats(cumulative_stats, iteration_start_stats);
-        update_search_metrics(iteration_stats, iteration_start, now);
-        cumulative_stats.deepest_completed_iteration = current_depth;
-        update_search_metrics(cumulative_stats, search_start, now);
+        searchClock::time_point now = searchClock::now();
+        searchStats iterationStats = subtractSearchStats(cumulativeStats, iterationStartStats);
+        updateSearchMetrics(iterationStats, iterationStart, now);
+        cumulativeStats.deepestCompletedIteration = currentDepth;
+        updateSearchMetrics(cumulativeStats, searchStart, now);
 
-        if (best_move.has_value()) {
-            print_search_report(pos.fullmove_number, current_depth, *best_move, best_score, iteration_stats, cumulative_stats);
+        if (bestMove.has_value()) {
+            printSearchReport(pos.fullmoveNumber, currentDepth, *bestMove, bestScore, iterationStats, cumulativeStats);
         }
     }
 
-    active_search_stats = nullptr;
-    last_search_stats = cumulative_stats;
-    return {best_move, best_score};
+    activeSearchStats = nullptr;
+    lastSearchStats = cumulativeStats;
+    return {bestMove, bestScore};
 }
 
-SearchStats get_last_search_stats() {
-    return last_search_stats;
+searchStats getLastSearchStats() {
+    return lastSearchStats;
 }

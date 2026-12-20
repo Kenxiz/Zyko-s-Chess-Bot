@@ -4,29 +4,29 @@
 #include <unordered_map>
 #include <array>
 
-extern const std::string FILES;
-extern const std::string RANKS;
+extern const std::string files;
+extern const std::string ranks;
 
-extern const char WHITE;
-extern const char BLACK;
+extern const char white;
+extern const char black;
 
-extern const std::unordered_map<char, int> PIECE_VALUES;
+extern const std::unordered_map<char, int> pieceValues;
 
-extern const std::array<int, 64> PST_PAWN;
-extern const std::array<int, 64> PST_KNIGHT;
-extern const std::array<int, 64> PST_BISHOP;
-extern const std::array<int, 64> PST_ROOK;
-extern const std::array<int, 64> PST_QUEEN;
-extern const std::array<int, 64> PST_KING_MID;
-extern const std::array<int, 64> PST_KING_END;
+extern const std::array<int, 64> pstPawn;
+extern const std::array<int, 64> pstKnight;
+extern const std::array<int, 64> pstBishop;
+extern const std::array<int, 64> pstRook;
+extern const std::array<int, 64> pstQueen;
+extern const std::array<int, 64> pstKingMid;
+extern const std::array<int, 64> pstKingEnd;
 
-extern const std::unordered_map<char, const std::array<int, 64>*> PST;
+extern const std::unordered_map<char, const std::array<int, 64>*> pst;
 
-extern const std::vector<int> KNIGHT_DELTAS;
-extern const std::vector<int> KING_DELTAS;
-extern const std::vector<int> BISHOP_DELTAS;
-extern const std::vector<int> ROOK_DELTAS;
-extern const std::vector<int> QUEEN_DELTAS;
+extern const std::vector<int> knightDeltas;
+extern const std::vector<int> kingDeltas;
+extern const std::vector<int> bishopDeltas;
+extern const std::vector<int> rookDeltas;
+extern const std::vector<int> queenDeltas;
 
-extern const int INF;
-extern const int MATE_SCORE;
+extern const int infinity;
+extern const int mateScore;

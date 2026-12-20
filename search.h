@@ -3,23 +3,24 @@
 #include <cstdint>
 #include <vector>
 #include <optional>
+#include <utility>
 
-struct SearchStats {
-    std::uint64_t regular_search_nodes = 0;
-    std::uint64_t quiescence_nodes = 0;
-    std::uint64_t total_nodes = 0;
-    std::uint64_t tt_probes = 0;
-    std::uint64_t tt_hits = 0;
-    std::uint64_t beta_cutoffs = 0;
-    std::uint64_t elapsed_microseconds = 0;
-    double nodes_per_second = 0.0;
-    double tt_hit_percentage = 0.0;
-    int deepest_completed_iteration = 0;
+struct searchStats {
+    std::uint64_t regularSearchNodes = 0;
+    std::uint64_t quiescenceNodes = 0;
+    std::uint64_t totalNodes = 0;
+    std::uint64_t ttProbes = 0;
+    std::uint64_t ttHits = 0;
+    std::uint64_t betaCutoffs = 0;
+    std::uint64_t elapsedMicroseconds = 0;
+    double nodesPerSecond = 0.0;
+    double ttHitPercentage = 0.0;
+    int deepestCompletedIteration = 0;
 };
 
-int move_order_score(const Move& move, int ply, const std::optional<Move>& tt_move = std::nullopt);
-std::vector<Move> ordered_moves(const Position& pos, int ply, const std::optional<Move>& tt_move = std::nullopt);
-int quiescence(Position& pos, int alpha, int beta);
-int negamax(Position& pos, int depth, int alpha, int beta, int ply = 0);
-std::pair<std::optional<Move>, int> find_best_move(Position& pos, int depth);
-SearchStats get_last_search_stats();
+int moveOrderScore(const moveType& moveData, int ply, const std::optional<moveType>& ttMove = std::nullopt);
+std::vector<moveType> orderedMoves(const positionState& pos, int ply, const std::optional<moveType>& ttMove = std::nullopt);
+int quiescence(positionState& pos, int alpha, int beta, int ply = 0);
+int negamax(positionState& pos, int depth, int alpha, int beta, int ply = 0);
+std::pair<std::optional<moveType>, int> findBestMove(positionState& pos, int depth);
+searchStats getLastSearchStats();

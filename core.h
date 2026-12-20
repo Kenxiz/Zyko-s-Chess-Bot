@@ -6,84 +6,86 @@
 #include <cstdint>
 #include "constants.h"
 
-std::string sq_to_str(int sq);
-int str_to_sq(const std::string& s);
-int mirror_sq(int sq);
+std::string sqToStr(int sq);
+int strToSq(const std::string& s);
+int mirrorSq(int sq);
 char opponent(char side);
-int piece_value(char piece);
-std::optional<char> piece_side(char piece);
-bool on_board(int sq);
-int file_of(int sq);
-int rank_of(int sq);
-bool step_ok(int from_sq, int to_sq, int delta);
+int pieceValue(char piece);
+std::optional<char> pieceSide(char piece);
+bool onBoard(int sq);
+int fileOf(int sq);
+int rankOf(int sq);
+bool stepOk(int fromSq, int toSq, int delta);
 
-struct Move {
-    int from_sq;
-    int to_sq;
+struct moveType {
+    int fromSq;
+    int toSq;
     char promotion;
-    bool is_ep;
-    bool is_castle;
+    bool isEp;
+    bool isCastle;
     char captured;
     char piece;
 
-    Move(int f = -1, int t = -1, char promo = 0, bool ep = false, bool castle = false, char cap = '.', char p = '.')
-        : from_sq(f), to_sq(t), promotion(promo), is_ep(ep), is_castle(castle), captured(cap), piece(p) {}
+    moveType(int f = -1, int t = -1, char promo = 0, bool ep = false, bool castle = false, char cap = '.', char p = '.')
+        : fromSq(f), toSq(t), promotion(promo), isEp(ep), isCastle(castle), captured(cap), piece(p) {
+    }
 
     std::string uci() const;
-    bool is_valid() const;
-    bool same_move(const Move& other) const;
+    bool isValid() const;
+    bool sameMove(const moveType& other) const;
 };
 
-struct TerminalState {
+struct terminalStateData {
     std::string type;
     std::string result;
     std::string reason;
 };
 
-class Position {
-public:
+class positionState {
+  public:
     std::vector<char> board;
     char side;
     std::string castling;
-    std::optional<int> ep_square;
-    int halfmove_clock;
-    int fullmove_number;
+    std::optional<int> epSquare;
+    int halfmoveClock;
+    int fullmoveNumber;
     std::vector<std::uint64_t> history;
 
-    Position();
-    Position(std::vector<char> b, char s, std::string c, std::optional<int> ep, int hc, int fn, std::vector<std::uint64_t> hist);
+    positionState();
+    positionState(std::vector<char> b, char s, std::string c, std::optional<int> ep, int hc, int fn, std::vector<std::uint64_t> hist);
 
-    static std::vector<char> start_board();
-    Position copy() const;
-    std::uint64_t position_key() const;
-    std::string repetition_key() const;
-    std::optional<int> king_square(char side) const;
-    bool attacked_by(int sq, char attacker_side) const;
-    bool in_check(std::optional<char> side_opt = std::nullopt) const;
+    static std::vector<char> startBoard();
+    positionState copy() const;
+    std::uint64_t positionKey() const;
+    std::string repetitionKey() const;
+    std::optional<int> kingSquare(char side) const;
+    bool attackedBy(int sq, char attackerSide) const;
+    bool inCheck(std::optional<char> sideOpt = std::nullopt) const;
 
-    std::vector<Move> generate_pseudo_legal_moves() const;
-    void _pawn_moves(int sq, char piece, std::vector<Move>& moves) const;
-    void _jump_moves(int sq, char piece, const std::vector<int>& deltas, std::vector<Move>& moves) const;
-    void _slider_moves(int sq, char piece, const std::vector<int>& deltas, std::vector<Move>& moves) const;
-    void _castle_moves(int sq, char piece, std::vector<Move>& moves) const;
+    std::vector<moveType> generatePseudoLegalMoves() const;
+    void pawnMoves(int sq, char piece, std::vector<moveType>& moves) const;
+    void jumpMoves(int sq, char piece, const std::vector<int>& deltas, std::vector<moveType>& moves) const;
+    void sliderMoves(int sq, char piece, const std::vector<int>& deltas, std::vector<moveType>& moves) const;
+    void castleMoves(int sq, char piece, std::vector<moveType>& moves) const;
 
-    Position make_move(const Move& move) const;
-    std::vector<Move> legal_moves() const;
-    std::vector<Move> legal_moves_list() const;
+    positionState makeMove(const moveType& moveData) const;
+    std::vector<moveType> legalMoves() const;
+    std::vector<moveType> legalMovesList() const;
 
-    bool is_checkmate() const;
-    bool is_stalemate() const;
-    bool is_threefold_repetition() const;
-    bool is_fifty_move_rule() const;
-    bool is_insufficient_material() const;
+    bool isCheckmate() const;
+    bool isStalemate() const;
+    bool isThreefoldRepetition() const;
+    bool isFiftyMoveRule() const;
+    bool isInsufficientMaterial() const;
 
-    std::optional<TerminalState> terminal_state() const;
+    std::optional<terminalStateData> terminalState() const;
 };
 
-int evaluate_pawn_structure(const std::vector<int>& white_pawns, const std::vector<int>& black_pawns);
-int king_centrality(int sq);
-int count_pseudo_moves(const Position& pos);
-int evaluate(Position& pos);
+int evaluatePawnStructure(const std::vector<int>& whitePawns, const std::vector<int>& blackPawns, bool endgame = false);
+int kingCentrality(int sq);
+int countPseudoMoves(const positionState& pos);
+int evaluate(positionState& pos);
+void clearEvaluationCache();
 
-Position parse_fen(const std::string& fen);
-std::string to_fen(const Position& pos);
+positionState parseFen(const std::string& fen);
+std::string toFen(const positionState& pos);

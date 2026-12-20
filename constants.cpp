@@ -1,28 +1,28 @@
 #include "constants.h"
 
-const std::string FILES = "abcdefgh";
-const std::string RANKS = "12345678";
+const std::string files = "abcdefgh";
+const std::string ranks = "12345678";
 
-const char WHITE = 'w';
-const char BLACK = 'b';
+const char white = 'w';
+const char black = 'b';
 
-const std::unordered_map<char, int> PIECE_VALUES = {
+const std::unordered_map<char, int> pieceValues = {
     {'P', 100}, {'N', 320}, {'B', 330}, {'R', 500}, {'Q', 900}, {'K', 0},
     {'p', 100}, {'n', 320}, {'b', 330}, {'r', 500}, {'q', 900}, {'k', 0}
 };
 
-const std::array<int, 64> PST_PAWN = {
-      0,   0,   0,   0,   0,   0,   0,   0,
-     50,  50,  50,  50,  50,  50,  50,  50,
-     10,  10,  20,  30,  30,  20,  10,  10,
-      5,   5,  10,  25,  25,  10,   5,   5,
-      0,   0,   0,  20,  20,   0,   0,   0,
-      5,  -5, -10,   0,   0, -10,  -5,   5,
-      5,  10,  10, -20, -20,  10,  10,   5,
-      0,   0,   0,   0,   0,   0,   0,   0,
+const std::array<int, 64> pstPawn = {
+    0,   0,   0,   0,   0,   0,   0,   0,
+    50,  50,  50,  50,  50,  50,  50,  50,
+    10,  10,  20,  30,  30,  20,  10,  10,
+    5,   5,  10,  25,  25,  10,   5,   5,
+    0,   0,   0,  20,  20,   0,   0,   0,
+    5,  -5, -10,   0,   0, -10,  -5,   5,
+    5,  10,  10, -20, -20,  10,  10,   5,
+    0,   0,   0,   0,   0,   0,   0,   0,
 };
 
-const std::array<int, 64> PST_KNIGHT = {
+const std::array<int, 64> pstKnight = {
     -50, -40, -30, -30, -30, -30, -40, -50,
     -40, -20,   0,   5,   5,   0, -20, -40,
     -30,   5,  10,  15,  15,  10,   5, -30,
@@ -33,7 +33,7 @@ const std::array<int, 64> PST_KNIGHT = {
     -50, -40, -30, -30, -30, -30, -40, -50,
 };
 
-const std::array<int, 64> PST_BISHOP = {
+const std::array<int, 64> pstBishop = {
     -20, -10, -10, -10, -10, -10, -10, -20,
     -10,   5,   0,   0,   0,   0,   5, -10,
     -10,  10,  10,  10,  10,  10,  10, -10,
@@ -44,40 +44,40 @@ const std::array<int, 64> PST_BISHOP = {
     -20, -10, -10, -10, -10, -10, -10, -20,
 };
 
-const std::array<int, 64> PST_ROOK = {
-      0,   0,   5,  10,  10,   5,   0,   0,
-     -5,   0,   0,   0,   0,   0,   0,  -5,
-     -5,   0,   0,   0,   0,   0,   0,  -5,
-     -5,   0,   0,   0,   0,   0,   0,  -5,
-     -5,   0,   0,   0,   0,   0,   0,  -5,
-     -5,   0,   0,   0,   0,   0,   0,  -5,
-      5,  10,  10,  10,  10,  10,  10,   5,
-      0,   0,   5,  10,  10,   5,   0,   0,
+const std::array<int, 64> pstRook = {
+    0,   0,   5,  10,  10,   5,   0,   0,
+    -5,   0,   0,   0,   0,   0,   0,  -5,
+    -5,   0,   0,   0,   0,   0,   0,  -5,
+    -5,   0,   0,   0,   0,   0,   0,  -5,
+    -5,   0,   0,   0,   0,   0,   0,  -5,
+    -5,   0,   0,   0,   0,   0,   0,  -5,
+    5,  10,  10,  10,  10,  10,  10,   5,
+    0,   0,   5,  10,  10,   5,   0,   0,
 };
 
-const std::array<int, 64> PST_QUEEN = {
+const std::array<int, 64> pstQueen = {
     -20, -10, -10,  -5,  -5, -10, -10, -20,
     -10,   0,   0,   0,   0,   0,   0, -10,
     -10,   0,   5,   5,   5,   5,   0, -10,
-     -5,   0,   5,   5,   5,   5,   0,  -5,
-      0,   0,   5,   5,   5,   5,   0,  -5,
+    -5,   0,   5,   5,   5,   5,   0,  -5,
+    0,   0,   5,   5,   5,   5,   0,  -5,
     -10,   5,   5,   5,   5,   5,   0, -10,
     -10,   0,   5,   0,   0,   0,   0, -10,
     -20, -10, -10,  -5,  -5, -10, -10, -20,
 };
 
-const std::array<int, 64> PST_KING_MID = {
+const std::array<int, 64> pstKingMid = {
     -30, -40, -40, -50, -50, -40, -40, -30,
     -30, -40, -40, -50, -50, -40, -40, -30,
     -30, -40, -40, -50, -50, -40, -40, -30,
     -30, -40, -40, -50, -50, -40, -40, -30,
     -20, -30, -30, -40, -40, -30, -30, -20,
     -10, -20, -20, -20, -20, -20, -20, -10,
-     20,  20,   0,   0,   0,   0,  20,  20,
-     20,  30,  10,   0,   0,  10,  30,  20,
+    20,  20,   0,   0,   0,   0,  20,  20,
+    20,  30,  10,   0,   0,  10,  30,  20,
 };
 
-const std::array<int, 64> PST_KING_END = {
+const std::array<int, 64> pstKingEnd = {
     -50, -40, -30, -20, -20, -30, -40, -50,
     -30, -20, -10,   0,   0, -10, -20, -30,
     -30, -10,  20,  30,  30,  20, -10, -30,
@@ -88,16 +88,16 @@ const std::array<int, 64> PST_KING_END = {
     -50, -30, -30, -30, -30, -30, -30, -50,
 };
 
-const std::unordered_map<char, const std::array<int, 64>*> PST = {
-    {'P', &PST_PAWN}, {'N', &PST_KNIGHT}, {'B', &PST_BISHOP},
-    {'R', &PST_ROOK}, {'Q', &PST_QUEEN}, {'K', &PST_KING_MID}
+const std::unordered_map<char, const std::array<int, 64>*> pst = {
+    {'P', &pstPawn}, {'N', &pstKnight}, {'B', &pstBishop},
+    {'R', &pstRook}, {'Q', &pstQueen}, {'K', &pstKingMid}
 };
 
-const std::vector<int> KNIGHT_DELTAS = {17, 15, 10, 6, -17, -15, -10, -6};
-const std::vector<int> KING_DELTAS = {8, -8, 1, -1, 9, -9, 7, -7};
-const std::vector<int> BISHOP_DELTAS = {9, -9, 7, -7};
-const std::vector<int> ROOK_DELTAS = {8, -8, 1, -1};
-const std::vector<int> QUEEN_DELTAS = {9, -9, 7, -7, 8, -8, 1, -1};
+const std::vector<int> knightDeltas = {17, 15, 10, 6, -17, -15, -10, -6};
+const std::vector<int> kingDeltas = {8, -8, 1, -1, 9, -9, 7, -7};
+const std::vector<int> bishopDeltas = {9, -9, 7, -7};
+const std::vector<int> rookDeltas = {8, -8, 1, -1};
+const std::vector<int> queenDeltas = {9, -9, 7, -7, 8, -8, 1, -1};
 
-const int INF = 1000000000;
-const int MATE_SCORE = 100000;
+const int infinity = 1000000000;
+const int mateScore = 100000;

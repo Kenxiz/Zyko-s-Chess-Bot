@@ -5,20 +5,20 @@
 #include <string>
 #include <vector>
 
-struct PerftDivideEntry {
-    std::string move;
+struct perftDivideEntry {
+    std::string moveData;
     std::uint64_t nodes;
 };
 
-struct PerftTestCase {
+struct perftTestCase {
     std::string name;
     std::string fen;
     std::vector<std::uint64_t> expected;
 };
 
-std::uint64_t perft(const Position& pos, int depth);
-std::vector<PerftDivideEntry> perft_divide(const Position& pos, int depth);
-std::vector<PerftTestCase> perft_test_cases();
-std::string default_perft_fen();
-bool run_perft_suite(std::ostream& output);
-int run_perft_cli(int argc, char* argv[]);
+std::uint64_t perft(const positionState& pos, int depth);
+std::vector<perftDivideEntry> perftDivide(const positionState& pos, int depth);
+std::vector<perftTestCase> perftTestCases();
+std::string defaultPerftFen();
+bool runPerftSuite(std::ostream& output);
+int runPerftCli(int argc, char* argv[]);
