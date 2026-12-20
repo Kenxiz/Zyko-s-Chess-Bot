@@ -1,7 +1,12 @@
 #include "game.h"
+#include "perft.h"
 #include <iostream>
 
-int main() {
+int main(int argc, char* argv[]) {
+    if (argc > 1) {
+        return run_perft_cli(argc, argv);
+    }
+
     constexpr int BOT_SEARCH_DEPTH = 3;
 
     while (true) {

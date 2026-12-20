@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <iomanip>
 #include <iostream>
 #include <optional>
 #include <vector>
@@ -159,8 +160,96 @@ const int KILLER_SLOTS = 2;
 static std::vector<TTEntry> TT(TT_SIZE, {0, 0, 0, TTFlag::NONE, Move()});
 static std::array<std::array<Move, KILLER_SLOTS>, MAX_PLY> killer_moves{};
 static std::array<std::array<int, 64>, 64> history_heuristic{};
+static SearchStats last_search_stats;
+static SearchStats* active_search_stats = nullptr;
 
 namespace {
+using SearchClock = std::chrono::steady_clock;
+
+void count_regular_search_node() {
+    if (!active_search_stats) {
+        return;
+    }
+
+    active_search_stats->regular_search_nodes++;
+    active_search_stats->total_nodes++;
+}
+
+void count_quiescence_node() {
+    if (!active_search_stats) {
+        return;
+    }
+
+    active_search_stats->quiescence_nodes++;
+    active_search_stats->total_nodes++;
+}
+
+void count_tt_probe(bool hit) {
+    if (!active_search_stats) {
+        return;
+    }
+
+    active_search_stats->tt_probes++;
+    if (hit) {
+        active_search_stats->tt_hits++;
+    }
+}
+
+void count_beta_cutoff() {
+    if (!active_search_stats) {
+        return;
+    }
+
+    active_search_stats->beta_cutoffs++;
+}
+
+void update_search_metrics(SearchStats& stats, SearchClock::time_point start, SearchClock::time_point end) {
+    stats.elapsed_microseconds = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(end - start).count());
+
+    if (stats.elapsed_microseconds > 0) {
+        stats.nodes_per_second = static_cast<double>(stats.total_nodes) * 1000000.0 / stats.elapsed_microseconds;
+    } else {
+        stats.nodes_per_second = 0.0;
+    }
+
+    if (stats.tt_probes > 0) {
+        stats.tt_hit_percentage = 100.0 * static_cast<double>(stats.tt_hits) / stats.tt_probes;
+    } else {
+        stats.tt_hit_percentage = 0.0;
+    }
+}
+
+SearchStats subtract_search_stats(const SearchStats& current, const SearchStats& previous) {
+    SearchStats difference;
+    difference.regular_search_nodes = current.regular_search_nodes - previous.regular_search_nodes;
+    difference.quiescence_nodes = current.quiescence_nodes - previous.quiescence_nodes;
+    difference.total_nodes = current.total_nodes - previous.total_nodes;
+    difference.tt_probes = current.tt_probes - previous.tt_probes;
+    difference.tt_hits = current.tt_hits - previous.tt_hits;
+    difference.beta_cutoffs = current.beta_cutoffs - previous.beta_cutoffs;
+    return difference;
+}
+
+void print_search_stats_line(const std::string& label, const SearchStats& stats) {
+    std::cout << "  " << label
+              << ": nodes " << stats.total_nodes
+              << " (regular " << stats.regular_search_nodes
+              << ", quiescence " << stats.quiescence_nodes << ")"
+              << ", nps " << static_cast<std::uint64_t>(stats.nodes_per_second)
+              << ", elapsed " << (stats.elapsed_microseconds / 1000.0) << " ms"
+              << ", TT " << std::fixed << std::setprecision(1) << stats.tt_hit_percentage
+              << "% (" << stats.tt_hits << "/" << stats.tt_probes << ")"
+              << ", beta cutoffs " << stats.beta_cutoffs << std::defaultfloat << std::setprecision(6) << std::endl;
+}
+
+void print_search_report(int fullmove_number, int depth, const Move& best_move, int best_score, const SearchStats& iteration_stats, const SearchStats& cumulative_stats) {
+    std::cout << "[" << fullmove_number << "] Depth " << depth
+              << " best: " << best_move.uci()
+              << " score " << best_score << " cp" << std::endl;
+    print_search_stats_line("Iteration", iteration_stats);
+    print_search_stats_line("Cumulative", cumulative_stats);
+}
+
 void clear_search_heuristics() {
     for (auto& killers_at_ply : killer_moves) {
         killers_at_ply.fill(Move());
@@ -266,9 +355,14 @@ std::vector<Move> ordered_moves(const Position& pos, int ply, const std::optiona
 }
 
 int quiescence(Position& pos, int alpha, int beta) {
+    count_quiescence_node();
+
     int stand_pat = evaluate(pos);
 
-    if (stand_pat >= beta) return beta;
+    if (stand_pat >= beta) {
+        count_beta_cutoff();
+        return beta;
+    }
     if (stand_pat > alpha) alpha = stand_pat;
 
     std::vector<Move> cap_moves = tactical_moves(pos);
@@ -277,7 +371,10 @@ int quiescence(Position& pos, int alpha, int beta) {
         Position child = pos.make_move(move);
         int score = -quiescence(child, -beta, -alpha);
 
-        if (score >= beta) return beta;
+        if (score >= beta) {
+            count_beta_cutoff();
+            return beta;
+        }
         if (score > alpha) alpha = score;
     }
 
@@ -285,16 +382,17 @@ int quiescence(Position& pos, int alpha, int beta) {
 }
 
 int negamax(Position& pos, int depth, int alpha, int beta, int ply) {
+    count_regular_search_node();
+
     std::uint64_t hash = pos.position_key();
     int index = static_cast<int>(hash % TT_SIZE);
     const TTEntry& tt_entry = TT[index];
     std::optional<Move> tt_move = tt_best_move_for(tt_entry, hash);
+    bool tt_match = tt_entry.flag != TTFlag::NONE && tt_entry.hash_key == hash;
+    count_tt_probe(tt_match);
 
     // Transposition table lookup
-    if (tt_entry.flag != TTFlag::NONE &&
-        tt_entry.hash_key == hash &&
-        tt_entry.depth >= depth) 
-    {
+    if (tt_match && tt_entry.depth >= depth) {
         if (tt_entry.flag == TTFlag::EXACT)
             return tt_entry.score;
 
@@ -354,6 +452,8 @@ int negamax(Position& pos, int depth, int alpha, int beta, int ply) {
             alpha = best;
 
         if (alpha >= beta) {
+            count_beta_cutoff();
+
             if (is_quiet) {
                 register_killer(move, ply);
                 register_history(move, depth);
@@ -374,6 +474,8 @@ int negamax(Position& pos, int depth, int alpha, int beta, int ply) {
 }
 
 std::pair<std::optional<Move>, int> find_best_move(Position& pos, int depth) {
+    last_search_stats = SearchStats{};
+
     std::string base_fen = get_base_fen(to_fen(pos));
 
     // Opening book lookup
@@ -401,9 +503,13 @@ std::pair<std::optional<Move>, int> find_best_move(Position& pos, int depth) {
     if (root_moves.empty())
         return {std::nullopt, 0};
 
-    auto search_start = std::chrono::steady_clock::now();
+    SearchStats cumulative_stats;
+    SearchClock::time_point search_start = SearchClock::now();
+    active_search_stats = &cumulative_stats;
 
     for (int current_depth = 1; current_depth <= depth; ++current_depth) {
+        SearchStats iteration_start_stats = cumulative_stats;
+        SearchClock::time_point iteration_start = SearchClock::now();
         int alpha = -INF;
         int beta = INF;
         int iteration_best_score = -INF;
@@ -430,16 +536,22 @@ std::pair<std::optional<Move>, int> find_best_move(Position& pos, int depth) {
             best_score = iteration_best_score;
         }
 
-        auto now = std::chrono::steady_clock::now();
-        auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - search_start).count();
+        SearchClock::time_point now = SearchClock::now();
+        SearchStats iteration_stats = subtract_search_stats(cumulative_stats, iteration_start_stats);
+        update_search_metrics(iteration_stats, iteration_start, now);
+        cumulative_stats.deepest_completed_iteration = current_depth;
+        update_search_metrics(cumulative_stats, search_start, now);
 
         if (best_move.has_value()) {
-            std::cout << "[" << pos.fullmove_number << "] Depth " << current_depth
-                      << " best: " << best_move->uci()
-                      << " score " << best_score
-                      << " (" << elapsed_ms << " ms)" << std::endl;
+            print_search_report(pos.fullmove_number, current_depth, *best_move, best_score, iteration_stats, cumulative_stats);
         }
     }
 
+    active_search_stats = nullptr;
+    last_search_stats = cumulative_stats;
     return {best_move, best_score};
+}
+
+SearchStats get_last_search_stats() {
+    return last_search_stats;
 }
