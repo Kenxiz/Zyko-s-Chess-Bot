@@ -2,6 +2,8 @@
 #include "perft.h"
 #include "evaluation_tests.h"
 #include "search_tests.h"
+#include "pvsTests.h"
+#include "aspirationTests.h"
 #include <iostream>
 
 int main(int argc, char* argv[]) {
@@ -12,6 +14,14 @@ int main(int argc, char* argv[]) {
 
         if (std::string(argv[1]) == "--search-tests" || std::string(argv[1]) == "--quiescence-tests") {
             return runSearchRegressionTests(std::cout) ? 0 : 1;
+        }
+
+        if (std::string(argv[1]) == "--pvs-tests") {
+            return runPvsTests(std::cout) ? 0 : 1;
+        }
+
+        if (std::string(argv[1]) == "--aspiration-tests") {
+            return runAspirationTests(std::cout) ? 0 : 1;
         }
 
         return runPerftCli(argc, argv);
@@ -52,8 +62,7 @@ int main(int argc, char* argv[]) {
 
         std::cout << "\n--- Game Over ---" << std::endl;
         std::cout << "Result: " << game.result << " (" << game.reason << ")" << std::endl;
-        std::cout << "\nPGN:\n"
-                  << game.pgn << std::endl;
+        std::cout << "\nPGN:\n" << game.pgn << std::endl;
 
         std::string playAgain;
         std::cout << "\nStart another game? (y/n): ";

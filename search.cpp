@@ -165,6 +165,7 @@ const int ttSize = 1000000;
 const int maxPly = 128;
 const int killerSlots = 2;
 const int maxQuiescencePly = 64;
+const int aspirationInitialWindow = 35;
 
 static std::vector<ttEntry> transpositionTable(ttSize, {0, 0, 0, ttFlag::none, moveType()});
 static std::array<std::array<moveType, killerSlots>, maxPly> killerMoves{};
@@ -213,6 +214,54 @@ void countBetaCutoff() {
     activeSearchStats->betaCutoffs++;
 }
 
+void countPvsNullWindowSearch() {
+    if (!activeSearchStats) {
+        return;
+    }
+
+    activeSearchStats->pvsNullWindowSearches++;
+}
+
+void countPvsFullWindowResearch() {
+    if (!activeSearchStats) {
+        return;
+    }
+
+    activeSearchStats->pvsFullWindowResearches++;
+}
+
+void countAspirationFailLow() {
+    if (!activeSearchStats) {
+        return;
+    }
+
+    activeSearchStats->aspirationFailLow++;
+}
+
+void countAspirationFailHigh() {
+    if (!activeSearchStats) {
+        return;
+    }
+
+    activeSearchStats->aspirationFailHigh++;
+}
+
+void countAspirationResearch() {
+    if (!activeSearchStats) {
+        return;
+    }
+
+    activeSearchStats->aspirationResearches++;
+}
+
+void countAspirationExpansion() {
+    if (!activeSearchStats) {
+        return;
+    }
+
+    activeSearchStats->aspirationWindowExpansions++;
+}
+
 void updateSearchMetrics(searchStats& stats, searchClock::time_point start, searchClock::time_point end) {
     stats.elapsedMicroseconds = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(end - start).count());
 
@@ -237,11 +286,17 @@ searchStats subtractSearchStats(const searchStats& current, const searchStats& p
     difference.ttProbes = current.ttProbes - previous.ttProbes;
     difference.ttHits = current.ttHits - previous.ttHits;
     difference.betaCutoffs = current.betaCutoffs - previous.betaCutoffs;
+    difference.pvsNullWindowSearches = current.pvsNullWindowSearches - previous.pvsNullWindowSearches;
+    difference.pvsFullWindowResearches = current.pvsFullWindowResearches - previous.pvsFullWindowResearches;
+    difference.aspirationFailLow = current.aspirationFailLow - previous.aspirationFailLow;
+    difference.aspirationFailHigh = current.aspirationFailHigh - previous.aspirationFailHigh;
+    difference.aspirationResearches = current.aspirationResearches - previous.aspirationResearches;
+    difference.aspirationWindowExpansions = current.aspirationWindowExpansions - previous.aspirationWindowExpansions;
     return difference;
 }
 
 void printSearchStatsLine(const std::string& label, const searchStats& stats) {
-    std::cout << "  " << label << ": nodes " << stats.totalNodes << " (regular " << stats.regularSearchNodes << ", quiescence " << stats.quiescenceNodes << ")" << ", nps " << static_cast<std::uint64_t>(stats.nodesPerSecond) << ", elapsed " << (stats.elapsedMicroseconds / 1000.0) << " ms" << ", TT " << std::fixed << std::setprecision(1) << stats.ttHitPercentage << "% (" << stats.ttHits << "/" << stats.ttProbes << ")" << ", beta cutoffs " << stats.betaCutoffs << std::defaultfloat << std::setprecision(6) << std::endl;
+    std::cout << "  " << label << ": nodes " << stats.totalNodes << " (regular " << stats.regularSearchNodes << ", quiescence " << stats.quiescenceNodes << ")" << ", nps " << static_cast<std::uint64_t>(stats.nodesPerSecond) << ", elapsed " << (stats.elapsedMicroseconds / 1000.0) << " ms" << ", TT " << std::fixed << std::setprecision(1) << stats.ttHitPercentage << "% (" << stats.ttHits << "/" << stats.ttProbes << ")" << ", PVS null " << stats.pvsNullWindowSearches << ", PVS re-search " << stats.pvsFullWindowResearches << ", aspiration fail-low " << stats.aspirationFailLow << ", aspiration fail-high " << stats.aspirationFailHigh << ", aspiration re-search " << stats.aspirationResearches << ", window expansions " << stats.aspirationWindowExpansions << ", beta cutoffs " << stats.betaCutoffs << std::defaultfloat << std::setprecision(6) << std::endl;
 }
 
 void printSearchReport(int fullmoveNumber, int depth, const moveType& bestMove, int bestScore, const searchStats& iterationStats, const searchStats& cumulativeStats) {
@@ -423,7 +478,7 @@ int quiescence(positionState& pos, int alpha, int beta, int ply) {
     return alpha;
 }
 
-int negamax(positionState& pos, int depth, int alpha, int beta, int ply) {
+int negamaxSearch(positionState& pos, int depth, int alpha, int beta, int ply, bool usePvs) {
     countRegularSearchNode();
 
     std::uint64_t hash = pos.positionKey();
@@ -477,16 +532,28 @@ int negamax(positionState& pos, int depth, int alpha, int beta, int ply) {
 
         int score;
         bool isQuiet = moveData.captured == '.' && !moveData.promotion && !moveData.isCastle;
+        bool isFirstMove = i == 0;
+        bool useLateMoveReduction = depth >= 4 && i >= 4 && isQuiet;
 
-        // Late move reduction
-        if (depth >= 4 && i >= 4 && isQuiet) {
-            score = -negamax(child, depth - 2, -beta, -alpha, ply + 1);
+        if (!usePvs || isFirstMove) {
+            if (useLateMoveReduction) {
+                score = -negamaxSearch(child, depth - 2, -beta, -alpha, ply + 1, usePvs);
 
-            if (score > alpha) {
-                score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+                if (score > alpha) {
+                    score = -negamaxSearch(child, depth - 1, -beta, -alpha, ply + 1, usePvs);
+                }
+            } else {
+                score = -negamaxSearch(child, depth - 1, -beta, -alpha, ply + 1, usePvs);
             }
         } else {
-            score = -negamax(child, depth - 1, -beta, -alpha, ply + 1);
+            int searchDepth = useLateMoveReduction ? depth - 2 : depth - 1;
+            countPvsNullWindowSearch();
+            score = -negamaxSearch(child, searchDepth, -alpha - 1, -alpha, ply + 1, true);
+
+            if (score > alpha && score < beta) {
+                countPvsFullWindowResearch();
+                score = -negamaxSearch(child, depth - 1, -beta, -alpha, ply + 1, true);
+            }
         }
 
         if (score > best) {
@@ -523,6 +590,157 @@ int negamax(positionState& pos, int depth, int alpha, int beta, int ply) {
     return best;
 }
 
+int negamax(positionState& pos, int depth, int alpha, int beta, int ply) {
+    return negamaxSearch(pos, depth, alpha, beta, ply, true);
+}
+
+int referenceNegamax(positionState& pos, int depth, int alpha, int beta, int ply) {
+    return negamaxSearch(pos, depth, alpha, beta, ply, false);
+}
+
+searchRunResult runSearchForTesting(positionState& pos, int depth, bool usePvs) {
+    clearSearchTables();
+
+    searchRunResult result;
+    searchClock::time_point searchStart = searchClock::now();
+    activeSearchStats = &result.stats;
+    std::vector<moveType> rootMoves = orderedMoves(pos, 0);
+
+    for (const auto& moveData : rootMoves) {
+        positionState child = pos.makeMove(moveData);
+        int score = -negamaxSearch(child, depth - 1, -infinity, infinity, 1, usePvs);
+
+        if (!result.bestMove.has_value() || score > result.bestScore) {
+            result.bestMove = moveData;
+            result.bestScore = score;
+        }
+    }
+
+    searchClock::time_point searchEnd = searchClock::now();
+    result.stats.deepestCompletedIteration = depth;
+    updateSearchMetrics(result.stats, searchStart, searchEnd);
+    activeSearchStats = nullptr;
+    lastSearchStats = result.stats;
+    return result;
+}
+
+std::pair<std::optional<moveType>, int> searchRoot(positionState& pos, int depth, int alpha, int beta, const std::vector<moveType>& rootMoves) {
+    std::optional<moveType> bestMove = std::nullopt;
+    int bestScore = -infinity;
+    int currentAlpha = alpha;
+
+    for (const auto& moveData : rootMoves) {
+        positionState child = pos.makeMove(moveData);
+        int score = -negamaxSearch(child, depth - 1, -beta, -currentAlpha, 1, true);
+
+        if (!bestMove.has_value() || score > bestScore) {
+            bestMove = moveData;
+            bestScore = score;
+        }
+
+        if (score > currentAlpha) {
+            currentAlpha = score;
+        }
+    }
+
+    return {bestMove, bestScore};
+}
+
+std::pair<std::optional<moveType>, int> runIterativeSearch(positionState& pos, int depth, bool useAspiration, bool printReports) {
+    clearSearchHeuristics();
+
+    std::optional<moveType> bestMove = std::nullopt;
+    int bestScore = -infinity;
+    searchStats cumulativeStats;
+    searchClock::time_point searchStart = searchClock::now();
+    activeSearchStats = &cumulativeStats;
+    std::vector<moveType> rootMoves = orderedMoves(pos, 0);
+
+    if (rootMoves.empty()) {
+        searchClock::time_point searchEnd = searchClock::now();
+        updateSearchMetrics(cumulativeStats, searchStart, searchEnd);
+        activeSearchStats = nullptr;
+        lastSearchStats = cumulativeStats;
+        return {std::nullopt, 0};
+    }
+
+    for (int currentDepth = 1; currentDepth <= depth; ++currentDepth) {
+        searchStats iterationStartStats = cumulativeStats;
+        searchClock::time_point iterationStart = searchClock::now();
+        rootMoves = orderedMoves(pos, 0, bestMove);
+        bool fullWindow = !useAspiration || currentDepth == 1 || !bestMove.has_value();
+        int aspirationWindow = aspirationInitialWindow;
+        int alpha = -infinity;
+        int beta = infinity;
+
+        if (!fullWindow) {
+            long long lowerBound = static_cast<long long>(bestScore) - aspirationWindow;
+            long long upperBound = static_cast<long long>(bestScore) + aspirationWindow;
+            alpha = static_cast<int>(std::max<long long>(-infinity, lowerBound));
+            beta = static_cast<int>(std::min<long long>(infinity, upperBound));
+        }
+
+        std::pair<std::optional<moveType>, int> iterationResult;
+
+        while (true) {
+            iterationResult = searchRoot(pos, currentDepth, alpha, beta, rootMoves);
+
+            if (fullWindow) {
+                break;
+            }
+
+            bool failedLow = iterationResult.second <= alpha;
+            bool failedHigh = iterationResult.second >= beta;
+
+            if (!failedLow && !failedHigh) {
+                break;
+            }
+
+            if (failedLow) {
+                countAspirationFailLow();
+            }
+
+            if (failedHigh) {
+                countAspirationFailHigh();
+            }
+
+            countAspirationResearch();
+            countAspirationExpansion();
+
+            if (aspirationWindow >= infinity / 2) {
+                alpha = -infinity;
+                beta = infinity;
+                fullWindow = true;
+            } else {
+                aspirationWindow = std::min(infinity / 2, aspirationWindow * 2);
+                long long lowerBound = static_cast<long long>(bestScore) - aspirationWindow;
+                long long upperBound = static_cast<long long>(bestScore) + aspirationWindow;
+                alpha = static_cast<int>(std::max<long long>(-infinity, lowerBound));
+                beta = static_cast<int>(std::min<long long>(infinity, upperBound));
+            }
+        }
+
+        if (iterationResult.first.has_value()) {
+            bestMove = iterationResult.first;
+            bestScore = iterationResult.second;
+        }
+
+        searchClock::time_point now = searchClock::now();
+        searchStats iterationStats = subtractSearchStats(cumulativeStats, iterationStartStats);
+        updateSearchMetrics(iterationStats, iterationStart, now);
+        cumulativeStats.deepestCompletedIteration = currentDepth;
+        updateSearchMetrics(cumulativeStats, searchStart, now);
+
+        if (printReports && bestMove.has_value()) {
+            printSearchReport(pos.fullmoveNumber, currentDepth, *bestMove, bestScore, iterationStats, cumulativeStats);
+        }
+    }
+
+    activeSearchStats = nullptr;
+    lastSearchStats = cumulativeStats;
+    return {bestMove, bestScore};
+}
+
 std::pair<std::optional<moveType>, int> findBestMove(positionState& pos, int depth) {
     lastSearchStats = searchStats{};
 
@@ -543,66 +761,30 @@ std::pair<std::optional<moveType>, int> findBestMove(positionState& pos, int dep
         }
     }
 
-    clearSearchHeuristics();
+    return runIterativeSearch(pos, depth, true, true);
+}
 
-    std::optional<moveType> bestMove = std::nullopt;
-    int bestScore = -infinity;
+searchRunResult runIterativeSearchForTesting(positionState& pos, int depth, bool useAspiration) {
+    clearSearchTables();
 
-    std::vector<moveType> rootMoves = orderedMoves(pos, 0);
-
-    if (rootMoves.empty()) {
-        return {std::nullopt, 0};
-    }
-
-    searchStats cumulativeStats;
-    searchClock::time_point searchStart = searchClock::now();
-    activeSearchStats = &cumulativeStats;
-
-    for (int currentDepth = 1; currentDepth <= depth; ++currentDepth) {
-        searchStats iterationStartStats = cumulativeStats;
-        searchClock::time_point iterationStart = searchClock::now();
-        int alpha = -infinity;
-        int beta = infinity;
-        int iterationBestScore = -infinity;
-        std::optional<moveType> iterationBestMove = bestMove;
-
-        rootMoves = orderedMoves(pos, 0, bestMove);
-
-        for (const auto& moveData : rootMoves) {
-            positionState child = pos.makeMove(moveData);
-            int score = -negamax(child, currentDepth - 1, -beta, -alpha, 1);
-
-            if (!iterationBestMove.has_value() || score > iterationBestScore) {
-                iterationBestScore = score;
-                iterationBestMove = moveData;
-            }
-
-            if (score > alpha) {
-                alpha = score;
-            }
-        }
-
-        if (iterationBestMove.has_value()) {
-            bestMove = iterationBestMove;
-            bestScore = iterationBestScore;
-        }
-
-        searchClock::time_point now = searchClock::now();
-        searchStats iterationStats = subtractSearchStats(cumulativeStats, iterationStartStats);
-        updateSearchMetrics(iterationStats, iterationStart, now);
-        cumulativeStats.deepestCompletedIteration = currentDepth;
-        updateSearchMetrics(cumulativeStats, searchStart, now);
-
-        if (bestMove.has_value()) {
-            printSearchReport(pos.fullmoveNumber, currentDepth, *bestMove, bestScore, iterationStats, cumulativeStats);
-        }
-    }
-
-    activeSearchStats = nullptr;
-    lastSearchStats = cumulativeStats;
-    return {bestMove, bestScore};
+    std::pair<std::optional<moveType>, int> searchResult = runIterativeSearch(pos, depth, useAspiration, false);
+    searchRunResult result;
+    result.bestMove = searchResult.first;
+    result.bestScore = searchResult.second;
+    result.stats = lastSearchStats;
+    return result;
 }
 
 searchStats getLastSearchStats() {
     return lastSearchStats;
+}
+
+void clearSearchTables() {
+    for (auto& entry : transpositionTable) {
+        entry = {0, 0, 0, ttFlag::none, moveType()};
+    }
+
+    clearSearchHeuristics();
+    lastSearchStats = searchStats{};
+    activeSearchStats = nullptr;
 }
